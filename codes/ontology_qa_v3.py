@@ -2042,156 +2042,9 @@ def _early_lookup_answer(q, data, D, aliases):
     return _device_attr_lookup(q, data, D, aliases) or None
 
 
-def answer(q, data, D):
-    """词典 D 驱动的通用问答。"""
-    q = _normalized_question(q, data)
-    if not q:
-        return MISS_ANSWER
-    aliases = D.get("field_aliases", {})
-    cn2cn = D.get("attr_en2cn", {})
-
-    _early = _early_lookup_answer(q, data, D, aliases)
-    if _early:
-        return _early
-
-    # 计数量词：按问题中的实体词选合适量词（设备→台 / 测线→条 / 船→艘 / 项目→个 / 客户→家），缺省"个"。
-    # 提到函数头: 组合模板(状态+类型)/状态计数/类型计数/实体总数 多处分摊使用。
-    _MEASURE = {"设备": "台", "测线": "条", "线": "条", "船": "艘", "产品": "个", "书": "本",
-                "图书": "本", "项目": "个", "订单": "个", "批次": "批", "客户": "家", "炮点": "个", "质检": "个"}
-
-    def _measure_for(question):
-        for _c, _m in _MEASURE.items():
-            if _c in question:
-                return _m
-        return "个"
-
-    # 显示名辅助
-    def names(matched):
-        return [_display_name(d, aliases, default=n) for n, d in matched]
-
-    # ---- 布尔故障字段识别(前置): 具名属性值全为 0/1 时, 识别为布尔字段 ----
-    # 坑(P0-评测口径): "机器故障标签" 这类 0/1 布尔字段, 属性名含"故障"(命中状态词)
-    # 又含"机器"(命中类型词), 会被下方 [状态]的[类型] 组合模板劫持成"故障的机器共 N",
-    # 导致过滤计数/求和/平均/极值全部答错。此处前置识别布尔字段的数值意图,
-    # 在组合模板之前返回确定性答案, 统一评测口径(实测 58/61 → 61/61)。
-    _bf_attr_en, _bf_attr_cn = _find_attr(D, q)
-    _bf_vals = ({str(_field(d, _bf_attr_en, aliases)).strip() for d in data.values()}
-                if _bf_attr_en else set())
-    _bf_vals = {v for v in _bf_vals if v != ""}
-    _is_bool_field = bool(_bf_attr_en) and _bf_vals <= {"0", "1"} and "1" in _bf_vals
-    _bf_eq = re.search(r'[=＝]\s*(-?\d+(?:\.\d+)?)\s*的?\s*(数量|多少|共)', q)
-    _bf_num_intent = bool(
-        _bf_eq
-        or any(k in q for k in ("总", "合计", "总和", "平均", "均值"))
-        or _EXTREME.search(q)
-        # "发生机器故障的记录有多少条" / "随机故障发生了多少次" —— 这也是数值意图，
-        # 只是量词不是"台/个"。缺这一条，三个故障列的问句全部拒答（CQ 实测 3 题）。
-        or _is_count_q(q)
-    )
-    if _is_bool_field and _bf_num_intent:
-        _bf_cname = _bf_attr_cn or cn2cn.get(_bf_attr_en, _bf_attr_en)
-        if _bf_eq:  # 布尔字段过滤计数: "机器故障标签=1 的数量"
-            _tgt = _bf_eq.group(1)
-            _tv = float(_tgt)
-            _n = sum(1 for d in data.values()
-                     if _num(_field(d, _bf_attr_en, aliases)) is not None
-                     and float(_num(_field(d, _bf_attr_en, aliases))) == _tv)
-            if _n == 0:  # 字符串存储兜底
-                _n = sum(1 for d in data.values()
-                         if str(_field(d, _bf_attr_en, aliases)).strip() == _tgt)
-            return "%s=%s 的数量是 %d" % (_bf_cname, _tgt, _n)
-        if any(k in q for k in ("总", "合计", "总和")):  # 布尔字段求和(即1的计数)
-            _vals = [_num(_field(d, _bf_attr_en, aliases)) for d in data.values()]
-            _vals = [v for v in _vals if v is not None]
-            if _vals:
-                return "%s总和 %.2f" % (_bf_cname, sum(_vals))
-        if "平均" in q or "均值" in q:  # 布尔字段平均
-            _vals = [_num(_field(d, _bf_attr_en, aliases)) for d in data.values()]
-            _vals = [v for v in _vals if v is not None]
-            if _vals:
-                return "%s平均值 %.2f (%d条)" % (_bf_cname, sum(_vals) / len(_vals), len(_vals))
-        if _EXTREME.search(q):  # 布尔字段极值(最大/最小)
-            _sub = _entity_subset(q, D, data)
-            _items = [(d, _num(_field(d, _bf_attr_en, aliases))) for d in _sub.values()]
-            _items = [(d, v) for d, v in _items if v is not None]
-            if _items:
-                _is_max_v = _is_max(q)
-                _best = max(_items, key=lambda x: x[1]) if _is_max_v else min(_items, key=lambda x: x[1])
-                return "%s的记录: %s (%s=%s)" % (
-                    ("最大" if _is_max_v else "最小") + _bf_cname,
-                    _display_name(_best[0], aliases, default=""), _bf_cname, _best[1])
-        if _is_count_q(q) and not re.search(r"(多少|几)\s*种", q):
-            # 布尔字段的"有多少条 / 发生多少次" = 该列取 1 的条数。
-            # 没有这条分支时，这类问句能识别出字段（_find_attr 正确）却无处返回，
-            # 一路落到拒答 —— 不是数据缺，是**没有出口**。
-            # 🔴 排除"多少种/几种"：「机器故障有多少种」问的是**干了哪几类故障**（distinct），
-            # 不是"发生了几条"。混为一谈会把 2 种答成 339 条（331 题基线实测误答）。
-            _vals_b = [_num(_field(d, _bf_attr_en, aliases)) for d in data.values()]
-            _n1 = sum(1 for v in _vals_b if v is not None and float(v) == 1)
-            return "%s 的记录有 %d 条" % (_bf_cname, _n1)
-
-    # ---- 组合: [状态]的[类型] (报警的焊接机器人) ----
-    st_en, st_cn = _find_enum(D, q, "status", data)
-    ty_en, ty_cn = _find_enum(D, q, "type")
-    if st_en and ty_en:
-        matched = _note_rows(
-            [(n, d) for n, d in data.items()
-             if _status_matches(d, st_en, aliases, D) and _type_matches(d, ty_en, aliases)],
-            "%s+%s" % (st_cn, ty_cn), lambda d: "%s/%s" % (st_en, ty_en))
-        nm = names(matched)
-        if "多少" in q:
-            return "有 %d %s%s的%s" % (len(nm), _measure_for(q), st_cn, ty_cn)
-        if "列出" in q:
-            return "列出所有%s的%s:\n%s" % (st_cn, ty_cn, _fmt_names(nm)) if nm else "无%s的%s" % (st_cn, ty_cn)
-        return "%s的%s共 %d" % (st_cn, ty_cn, len(nm))
-
-    # ---- 区域关系 ----
-    zo_en, zo_cn = _find_enum(D, q, "zone")
-    if zo_en and any(k in q for k in ("区域", "区的", "在", "哪些", "有哪些")):
-        def _zmatch(d):
-            for f in ("location", "zone", "region", "area", "workshop"):
-                if _field(d, f, aliases) == zo_en:
-                    return True
-            return False
-        matched = _note_rows([(n, d) for n, d in data.items() if _zmatch(d)],
-                             zo_cn, lambda d: zo_en)
-        nm = names(matched)
-        if "多少" in q:
-            return "%s区域有 %d" % (zo_cn, len(nm))
-        return "%s区域的记录(%d):\n%s" % (zo_cn, len(nm), _fmt_names(nm))
-
-    # ---- 聚合/分组查询 (规则引擎, 确定性): '各X的Y' 与 'XX分布' ----
-    # 词典驱动: attr_cn2en 识别 车间/类型/状态 等分组属性; 实体消歧限定聚合范围。
-    # 放在通用"类型枚举/列出"之前, 避免"各类型产品数"被误判成"类型有: ..."列表。
-    _agg_en, _agg_cn, _agg_mode = _find_agg_attr(D, q)
-    if _agg_en and (_agg_mode == "group" or _agg_mode == "dist"):
-        _dist, _nonempty = _agg_distribution(q, D, data, _agg_en)
-        _lines = "\n".join(f"  {k}: {v}" for k, v in _dist.items())
-        if _agg_mode == "dist":
-            return "%s分布:\n%s" % (_agg_cn, _lines)
-        return "各%s:\n%s" % (_agg_cn, _lines)
-
-    attr_en, attr_cn = _find_attr(D, q)
-
-    # ---- 过滤计数: 属性=N 的数量 (机器故障标签=1 的数量) ----
-    # 必须排在状态/类型词模板之前: 属性中文名可能含状态词(如"故障"),
-    # 若被状态模板先命中会返回"有 N 故障的", 过滤计数永远不达。
-    m_eq = re.search(r'[=＝]\s*(-?\d+(?:\.\d+)?)\s*的?\s*(数量|多少|共)', q)
-    if attr_en and m_eq:
-        target = m_eq.group(1)
-        tv = float(target)
-        n = sum(1 for d in data.values()
-                if _num(_field(d, attr_en, aliases)) is not None
-                and float(_num(_field(d, attr_en, aliases))) == tv)
-        if n == 0:  # 可能以字符串存储
-            n = sum(1 for d in data.values() if str(_field(d, attr_en, aliases)).strip() == target)
-        cname = attr_cn or cn2cn.get(attr_en, attr_en)
-        return "%s=%s 的数量是 %d" % (cname, target, n)
-
-    # ---- 实体总数: 有多少台设备/产品总数 等 (实体类, 非类型值) ----
-    # 实体类中文名 -> URI 子串。仅当问题里"多少[台个条]/总数/共多少"直接修饰实体类词时才触发，
-    # 从而不误伤"有多少台空压机"(空压机是 deviceType 值, 走下方类型模板)。
-    # 优先用建库时 data profiling 生成的 entity_cn2en {中文实体名: 表名}（测线/炮点/项目/船…），
+def _count_filter_answer(q, data, D, aliases, cn2cn, attr_en, _MEASURE, _measure_for, names):
+    """answer() 中段：实体总数 / 状态 / 类型 / 区域 / 属性等值 的计数与过滤分支（行为保持抽取）。
+    命中即返回答案（含 MISS_ANSWER 拒答），否则 None。"""
     # 兜底保留原硬编码映射（兼容旧词典）。
     # 数据来源 lexicon.get_entity_cn2uri()（与原 _ENTITY_CN2URI 键值逐一一致）。
     # 实体类中文名 -> 本库真实类名前缀。词典里的表名先在本库核对一遍再使用：
@@ -2452,6 +2305,361 @@ def answer(q, data, D):
                              ty_cn, lambda d: ty_en)
         nm = names(matched)
         return "%s(%d):\n%s" % (ty_cn, len(nm), _fmt_names(nm)) if nm else "无%s" % ty_cn
+    return None
+
+def _fallback_count_answer(q, data, D):
+    """answer() 兜底：属性值过滤计数 + 全库记录数（行为保持抽取）。命中返回答案，否则 None。"""
+    # ---- 属性值过滤计数 (泛化): "不锈钢波纹管的数量" / "船坞的数量" ----
+    # data profiling 未覆盖的复合/取值过滤计数兜底（位于所有具名模板之后）。
+    # 去掉调试后缀("单字段取值"), 给用户可读的计数回答。
+    # 批 2 收紧(修编造): ① 极值问句(含"最X")不落到此兜底 —— 否则"设备中纯度最大是多少"
+    # 会被答成"符合条件共 2 条"(与问题无关的计数, 评测记为编造); ② "裸实体计数"形式的
+    # 跨域问句(如"有多少个催化剂"/"催化剂总数")不落到此兜底 —— 否则会命中数据里偶然同名的
+    # 取值答成"符合条件共 1 条"。两种情况都该如实拒答。
+    # 注意: 只拦"裸实体计数"这一形态, 不拦"X的数量"这类取值过滤(如"法兰的数量"),
+    # 否则会误伤问句含取值词的正常过滤计数。
+    _bare_entity_count = bool(re.search(r"(有多少个?|多少个|共多少|有多少)[\u4e00-\u9fff]{1,8}$", q)) \
+        or bool(re.search(r"^[\u4e00-\u9fff]{1,8}总数\s*$", q))
+    # 🔴 M15-8：问句点名了具体实体时，不能落到"取值过滤计数"兜底。
+    #    症状：「AC-01 的投用年份是多少」答"符合条件共 319 条"——
+    #    `_value_filter_count` 把 `AC-01` 当成一个"取值"去数有多少设备带这个值，
+    #    于是数出全库条数。实测 v5 台账上「AC-01 的额定功率是多少」同样答 340 条。
+    #
+    #    根因与 M15-1（`-` 被当厂商名）是**同一类**：没把设备 ID 当实体，只当字符串。
+    #    `_bare_entity_count` 那条拦不住，因为问句结尾是"是多少"不是纯数量问法。
+    #
+    #    ⚠️ 匹配要用**键里的编号段还原**：`data` 的键是 URI 形式（`AC_01_AssetData`、
+    #    连字符被写成下划线），而问句里是 `AC-01`。直接拿 `_display_name` 比对是没用的
+    #    —— AAS 视图下它返回空串（实测），守卫会永远失配。第一版就栽在这里。
+    # ⚠️ 匹配必须**跨段重组**：`data` 的键是 URI 形式，而连字符被写成下划线，
+    #    切分后是 `urn_ledger_AC_01_AssetData` → ['urn','ledger','AC','01','AssetData']，
+    #    单段永远拼不回 `AC-01`。
+    #
+    #    🔴 判据必须是「**字母段 + 数字段**相邻」这个**正向**形状，
+    #       不能反过来"过滤掉纯字母段"——设备编号的字母段（AC/TK/CV）本身就是纯字母，
+    #       过滤掉它就把编号拆散了（实测 segs 变成 ['ledger','01','AssetData']，
+    #       pair 全是 ledger-01 这种垃圾，永远匹配不上）。这个反向规则试了两版都失配。
+    _named_entity = bool(_instance_name_in_q(q, data))
+    _Q = re.sub(r"\s+", "", q)
+    _PAIR = re.compile(r"^([A-Za-z]{2,4})(\d{1,4})$")
+    for _nm in data:
+        _segs = str(_nm).split("_")
+        for _i in range(len(_segs) - 1):
+            _m = _PAIR.match(_segs[_i] + _segs[_i + 1])
+            if not _m:
+                continue
+            _letters, _digits = _m.group(1), _m.group(2)
+            # 问句里三种写法都要认：AC-01 / AC_01 / AC01
+            if ("%s-%s" % (_letters, _digits) in _Q
+                    or "%s%s" % (_letters, _digits) in _Q
+                    or "%s_%s" % (_letters, _digits) in _Q):
+                _named_entity = True
+                break
+        if _named_entity:
+            break
+    if not _named_entity:
+        for _cn, _uri in (get_entity_cn2uri() or {}).items():
+            if _cn and len(_cn) >= 2 and _cn in q:
+                _named_entity = True
+                break
+    if not _named_entity and not _EXTREME.search(q) \
+            and not (is_cross_domain_data_query(q, D) and _bare_entity_count):
+        _vc = _value_filter_count(q, data, with_names=True)
+        if _vc:
+            _names_vc = _vc[2] if len(_vc) > 2 else []
+            _note_rows([(nm, data.get(nm)) for nm in _names_vc if nm in data], "取值匹配")
+            return "符合条件共 %d 条" % _vc[0]
+
+    # ---- 总数: 一共有多少条记录 ----
+    # 2026-11-19 审计修：原条件是 (... ) and ("记录" in q or "多少" in q)，
+    # "多少"太宽 —— "空压机有多少台" 没有"一共/总共"，却被判成问全库总数，
+    # 答出"一共有 19 条记录"（19 是全库记录数，与空压机无关）。
+    # 这个分支只该答"全库有多少条记录"这类元查询，所以必须点到"记录/数据"。
+    if ("一共" in q or "总共有" in q or "总共" in q) and ("记录" in q or "数据" in q):
+        # bug-A: out-of-KB 实体计数不得被静默答成全库总数。
+        # 守卫复用 is_cross_domain_data_query/kb_vocab: 若该数据查询不含本KB任何领域词
+        # (实体类/类型/状态/区域/属性), 说明问的是库外概念(如"多少个阀门") → 诚实提示, 不回全库条数。
+        # 但"记录/数据"这类对本库全体记录的元查询(如"一共有多少条记录")仍答总数, 不误伤。
+        if is_cross_domain_data_query(q, D) and not re.search(r'(记录|数据)', q):
+            return "无相关数据，该知识库不含所问的实体概念"
+        _note_rows([(k, d) for k, d in data.items()], "计数", lambda d: 1)
+        return "一共有 %d 条记录" % len(data)
+    return None
+
+def _aggregate_answer(q, data, D, aliases, cn2cn, attr_en, attr_cn):
+    """answer() 聚合分支：TopN/极值/平均/总和/范围/分组/反查（行为保持抽取）。命中返回答案，否则 None。"""
+    # ---- TopN (属性最高/最低的N个) ----
+    if attr_en and re.search(r'\d+\s*[台个条]', q) and _EXTREME.search(q):
+        n = int(_extract_nums(q)[0]) if _extract_nums(q) else 3
+        sub = _entity_subset(q, D, data)  # 极值消歧: 只在该实体类实例中求极值
+        items = [(d, _num(_field(d, attr_en, aliases))) for d in sub.values()]
+        items = [(d, v) for d, v in items if v is not None]
+        is_max = _is_max(q)
+        items.sort(key=lambda x: x[1], reverse=is_max)
+        cname = attr_cn or cn2cn.get(attr_en, attr_en)
+        rows = ["  - %s (%s=%s)" % (_display_name(d, aliases, default=""), cname, v) for d, v in items[:n]]
+        return "%s%s的%d个:\n%s" % ("最高" if is_max else "最低", cname, n, "\n".join(rows))
+
+    # ---- 单极值 (属性最大/最小/最长/最贵等) ----
+    if attr_en and _EXTREME.search(q):
+        # 语义陷阱拦截: "最X的Y" 里 Y 是抽象概念(安全/风险/措施/问题等)而非数值实体时,
+        # 极值推断会把"最大的安全问题"误当成"容量最大"(只因为"最大"+数值字段匹配)。
+        # 若问题含抽象概念词且无具体实体/属性指称, 不触发极值, 返回"暂不支持"走上层LLM兜底。
+        _ABSTRACT_EXTREME = ("安全", "风险", "措施", "问题", "隐患", "方案", "建议", "原因",
+                             "意义", "价值", "影响", "作用", "注意", "管理", "工作", "经验",
+                             "挑战", "机会", "优势", "劣势", "趋势", "情况", "现状", "方向")
+        _has_abstract = any(w in q for w in _ABSTRACT_EXTREME)
+        _has_entity_ref = any(cn in q for cn in (D.get("entity_cn2en", {}) or {}))
+        _has_attr_ref = any(cn in q for cn in (D.get("attr_cn2en", {}) or {}))
+        if _has_abstract and not _has_entity_ref and not _has_attr_ref:
+            return MISS_ANSWER
+        sub = _entity_subset(q, D, data)  # 极值消歧(P1): 只在该实体类实例中求极值
+        items = [(d, _num(_field(d, attr_en, aliases))) for d in sub.values()]
+        items = [(d, v) for d, v in items if v is not None]
+        if items:
+            is_max = _is_max(q)
+            # bug-C: 并列极值须全部列出, 不能只取 max/min 首个导致漏报并列者
+            bestv = (max if is_max else min)(x[1] for x in items)
+            best = [d for d, v in items if v == bestv]
+            cname = attr_cn or cn2cn.get(attr_en, attr_en)
+            _note_rows([(d, bestv) for d in best], cname)
+            _names = "、".join(_display_name(d, aliases, default="") for d in best)
+            return "%s的记录: %s (%s=%s)" % (("最大" if is_max else "最小") + cname, _names, cname, bestv)
+
+    # ---- 平均 ----
+    if attr_en and ("平均" in q or "均值" in q):
+        sub = _entity_subset(q, D, data)  # 聚合作用域: 只在该实体类中平均
+        vals = [_num(_field(d, attr_en, aliases)) for d in sub.values()]
+        vals = [v for v in vals if v is not None]
+        if vals:
+            cname = attr_cn or cn2cn.get(attr_en, attr_en)
+            _note_rows([(d, _num(_field(d, attr_en, aliases))) for d in sub.values()
+                        if _num(_field(d, attr_en, aliases)) is not None],
+                       cname, lambda d: _num(_field(d, attr_en, aliases)))
+            return "%s平均值 %.2f (%d条)" % (cname, sum(vals)/len(vals), len(vals))
+
+    # ---- 总和 ----
+    if attr_en and any(k in q for k in ("总", "合计", "总和")):
+        sub = _entity_subset(q, D, data)  # 聚合作用域: 只在该实体类中求和
+        vals = [_num(_field(d, attr_en, aliases)) for d in sub.values()]
+        vals = [v for v in vals if v is not None]
+        if vals:
+            cname = attr_cn or cn2cn.get(attr_en, attr_en)
+            _note_rows([(d, _num(_field(d, attr_en, aliases))) for d in sub.values()
+                        if _num(_field(d, attr_en, aliases)) is not None],
+                       cname, lambda d: _num(_field(d, attr_en, aliases)))
+            return "%s总和 %.2f" % (cname, sum(vals))
+
+    # ---- 范围 (属性>N / <N / 在A到B) ----
+    if attr_en:
+        nums = _extract_nums(q)
+        has_gt = any(k in q for k in ("大于", "高于", "超过", "以上"))
+        has_lt = any(k in q for k in ("小于", "低于", "少于", "以下"))
+        if ("到" in q or "之间" in q) and len(nums) >= 2:
+            lo, hi = nums[0], nums[1]
+            matched = [(d, _num(_field(d, attr_en, aliases))) for d in data.values()]
+            cname = attr_cn or cn2cn.get(attr_en, attr_en)
+            matched = _note_rows([(d, v) for d, v in matched if v is not None and lo <= v <= hi],
+                                 cname)
+            return "%s在%s到%s之间的(%d):\n%s" % (cname, lo, hi, len(matched), _fmt_names([_display_name(d, aliases, default="") for d, _ in matched]))
+        elif has_gt and nums:
+            n = nums[0]
+            matched = [(d, _num(_field(d, attr_en, aliases))) for d in data.values()]
+            cname = attr_cn or cn2cn.get(attr_en, attr_en)
+            matched = _note_rows([(d, v) for d, v in matched if v is not None and v > n], cname)
+            return "%s大于%s的(%d):\n%s" % (cname, n, len(matched), _fmt_names([_display_name(d, aliases, default="") for d, _ in matched]))
+        elif has_lt and nums:
+            n = nums[0]
+            matched = [(d, _num(_field(d, attr_en, aliases))) for d in data.values()]
+            cname = attr_cn or cn2cn.get(attr_en, attr_en)
+            matched = _note_rows([(d, v) for d, v in matched if v is not None and v < n], cname)
+            return "%s小于%s的(%d):\n%s" % (cname, n, len(matched), _fmt_names([_display_name(d, aliases, default="") for d, _ in matched]))
+
+    # ---- 分组统计 ----
+    if "统计" in q or "分组" in q or ("按" in q and "和" in q):
+        grp_attrs = []
+        parts = re.findall(r'按([^\s和]+)', q)
+        for p in parts:
+            en = D.get("attr_cn2en", {}).get(p.strip())
+            if en:
+                grp_attrs.append(en)
+        # 处理 "按X和Y"
+        if not grp_attrs and "和" in q and "按" in q:
+            pieces = [x.strip() for x in q.split("和") if x.strip()]
+            for p in pieces:
+                p2 = p.replace("按", "")
+                en = D.get("attr_cn2en", {}).get(p2)
+                if en:
+                    grp_attrs.append(en)
+        if grp_attrs:
+            cnt = defaultdict(int)
+            for d in data.values():
+                key = tuple(_field(d, a, aliases) or "?" for a in grp_attrs)
+                cnt[key] += 1
+            cn_grp = [cn2cn.get(a, a) for a in grp_attrs]
+            return "按%s统计:\n%s" % ("和".join(cn_grp), "\n".join(f"  {'/'.join(k)}: {v}条" for k, v in cnt.items()))
+
+    # ---- 反查: 哪些[属性]=值 ----
+    if attr_en and ("哪些" in q or "是什么" in q):
+        cname = attr_cn or cn2cn.get(attr_en, attr_en)
+        matched = _note_rows([(d, _field(d, attr_en, aliases)) for d in data.values()
+                              if _field(d, attr_en, aliases)], cname)
+        return "%s信息:\n%s" % (cname, "\n".join(f"  {_display_name(d, aliases, default='')}: {v}" for d, v in matched[:20]))
+    return None
+
+def answer(q, data, D):
+    """词典 D 驱动的通用问答。"""
+    q = _normalized_question(q, data)
+    if not q:
+        return MISS_ANSWER
+    aliases = D.get("field_aliases", {})
+    cn2cn = D.get("attr_en2cn", {})
+
+    _early = _early_lookup_answer(q, data, D, aliases)
+    if _early:
+        return _early
+
+    # 计数量词：按问题中的实体词选合适量词（设备→台 / 测线→条 / 船→艘 / 项目→个 / 客户→家），缺省"个"。
+    # 提到函数头: 组合模板(状态+类型)/状态计数/类型计数/实体总数 多处分摊使用。
+    _MEASURE = {"设备": "台", "测线": "条", "线": "条", "船": "艘", "产品": "个", "书": "本",
+                "图书": "本", "项目": "个", "订单": "个", "批次": "批", "客户": "家", "炮点": "个", "质检": "个"}
+
+    def _measure_for(question):
+        for _c, _m in _MEASURE.items():
+            if _c in question:
+                return _m
+        return "个"
+
+    # 显示名辅助
+    def names(matched):
+        return [_display_name(d, aliases, default=n) for n, d in matched]
+
+    # ---- 布尔故障字段识别(前置): 具名属性值全为 0/1 时, 识别为布尔字段 ----
+    # 坑(P0-评测口径): "机器故障标签" 这类 0/1 布尔字段, 属性名含"故障"(命中状态词)
+    # 又含"机器"(命中类型词), 会被下方 [状态]的[类型] 组合模板劫持成"故障的机器共 N",
+    # 导致过滤计数/求和/平均/极值全部答错。此处前置识别布尔字段的数值意图,
+    # 在组合模板之前返回确定性答案, 统一评测口径(实测 58/61 → 61/61)。
+    _bf_attr_en, _bf_attr_cn = _find_attr(D, q)
+    _bf_vals = ({str(_field(d, _bf_attr_en, aliases)).strip() for d in data.values()}
+                if _bf_attr_en else set())
+    _bf_vals = {v for v in _bf_vals if v != ""}
+    _is_bool_field = bool(_bf_attr_en) and _bf_vals <= {"0", "1"} and "1" in _bf_vals
+    _bf_eq = re.search(r'[=＝]\s*(-?\d+(?:\.\d+)?)\s*的?\s*(数量|多少|共)', q)
+    _bf_num_intent = bool(
+        _bf_eq
+        or any(k in q for k in ("总", "合计", "总和", "平均", "均值"))
+        or _EXTREME.search(q)
+        # "发生机器故障的记录有多少条" / "随机故障发生了多少次" —— 这也是数值意图，
+        # 只是量词不是"台/个"。缺这一条，三个故障列的问句全部拒答（CQ 实测 3 题）。
+        or _is_count_q(q)
+    )
+    if _is_bool_field and _bf_num_intent:
+        _bf_cname = _bf_attr_cn or cn2cn.get(_bf_attr_en, _bf_attr_en)
+        if _bf_eq:  # 布尔字段过滤计数: "机器故障标签=1 的数量"
+            _tgt = _bf_eq.group(1)
+            _tv = float(_tgt)
+            _n = sum(1 for d in data.values()
+                     if _num(_field(d, _bf_attr_en, aliases)) is not None
+                     and float(_num(_field(d, _bf_attr_en, aliases))) == _tv)
+            if _n == 0:  # 字符串存储兜底
+                _n = sum(1 for d in data.values()
+                         if str(_field(d, _bf_attr_en, aliases)).strip() == _tgt)
+            return "%s=%s 的数量是 %d" % (_bf_cname, _tgt, _n)
+        if any(k in q for k in ("总", "合计", "总和")):  # 布尔字段求和(即1的计数)
+            _vals = [_num(_field(d, _bf_attr_en, aliases)) for d in data.values()]
+            _vals = [v for v in _vals if v is not None]
+            if _vals:
+                return "%s总和 %.2f" % (_bf_cname, sum(_vals))
+        if "平均" in q or "均值" in q:  # 布尔字段平均
+            _vals = [_num(_field(d, _bf_attr_en, aliases)) for d in data.values()]
+            _vals = [v for v in _vals if v is not None]
+            if _vals:
+                return "%s平均值 %.2f (%d条)" % (_bf_cname, sum(_vals) / len(_vals), len(_vals))
+        if _EXTREME.search(q):  # 布尔字段极值(最大/最小)
+            _sub = _entity_subset(q, D, data)
+            _items = [(d, _num(_field(d, _bf_attr_en, aliases))) for d in _sub.values()]
+            _items = [(d, v) for d, v in _items if v is not None]
+            if _items:
+                _is_max_v = _is_max(q)
+                _best = max(_items, key=lambda x: x[1]) if _is_max_v else min(_items, key=lambda x: x[1])
+                return "%s的记录: %s (%s=%s)" % (
+                    ("最大" if _is_max_v else "最小") + _bf_cname,
+                    _display_name(_best[0], aliases, default=""), _bf_cname, _best[1])
+        if _is_count_q(q) and not re.search(r"(多少|几)\s*种", q):
+            # 布尔字段的"有多少条 / 发生多少次" = 该列取 1 的条数。
+            # 没有这条分支时，这类问句能识别出字段（_find_attr 正确）却无处返回，
+            # 一路落到拒答 —— 不是数据缺，是**没有出口**。
+            # 🔴 排除"多少种/几种"：「机器故障有多少种」问的是**干了哪几类故障**（distinct），
+            # 不是"发生了几条"。混为一谈会把 2 种答成 339 条（331 题基线实测误答）。
+            _vals_b = [_num(_field(d, _bf_attr_en, aliases)) for d in data.values()]
+            _n1 = sum(1 for v in _vals_b if v is not None and float(v) == 1)
+            return "%s 的记录有 %d 条" % (_bf_cname, _n1)
+
+    # ---- 组合: [状态]的[类型] (报警的焊接机器人) ----
+    st_en, st_cn = _find_enum(D, q, "status", data)
+    ty_en, ty_cn = _find_enum(D, q, "type")
+    if st_en and ty_en:
+        matched = _note_rows(
+            [(n, d) for n, d in data.items()
+             if _status_matches(d, st_en, aliases, D) and _type_matches(d, ty_en, aliases)],
+            "%s+%s" % (st_cn, ty_cn), lambda d: "%s/%s" % (st_en, ty_en))
+        nm = names(matched)
+        if "多少" in q:
+            return "有 %d %s%s的%s" % (len(nm), _measure_for(q), st_cn, ty_cn)
+        if "列出" in q:
+            return "列出所有%s的%s:\n%s" % (st_cn, ty_cn, _fmt_names(nm)) if nm else "无%s的%s" % (st_cn, ty_cn)
+        return "%s的%s共 %d" % (st_cn, ty_cn, len(nm))
+
+    # ---- 区域关系 ----
+    zo_en, zo_cn = _find_enum(D, q, "zone")
+    if zo_en and any(k in q for k in ("区域", "区的", "在", "哪些", "有哪些")):
+        def _zmatch(d):
+            for f in ("location", "zone", "region", "area", "workshop"):
+                if _field(d, f, aliases) == zo_en:
+                    return True
+            return False
+        matched = _note_rows([(n, d) for n, d in data.items() if _zmatch(d)],
+                             zo_cn, lambda d: zo_en)
+        nm = names(matched)
+        if "多少" in q:
+            return "%s区域有 %d" % (zo_cn, len(nm))
+        return "%s区域的记录(%d):\n%s" % (zo_cn, len(nm), _fmt_names(nm))
+
+    # ---- 聚合/分组查询 (规则引擎, 确定性): '各X的Y' 与 'XX分布' ----
+    # 词典驱动: attr_cn2en 识别 车间/类型/状态 等分组属性; 实体消歧限定聚合范围。
+    # 放在通用"类型枚举/列出"之前, 避免"各类型产品数"被误判成"类型有: ..."列表。
+    _agg_en, _agg_cn, _agg_mode = _find_agg_attr(D, q)
+    if _agg_en and (_agg_mode == "group" or _agg_mode == "dist"):
+        _dist, _nonempty = _agg_distribution(q, D, data, _agg_en)
+        _lines = "\n".join(f"  {k}: {v}" for k, v in _dist.items())
+        if _agg_mode == "dist":
+            return "%s分布:\n%s" % (_agg_cn, _lines)
+        return "各%s:\n%s" % (_agg_cn, _lines)
+
+    attr_en, attr_cn = _find_attr(D, q)
+
+    # ---- 过滤计数: 属性=N 的数量 (机器故障标签=1 的数量) ----
+    # 必须排在状态/类型词模板之前: 属性中文名可能含状态词(如"故障"),
+    # 若被状态模板先命中会返回"有 N 故障的", 过滤计数永远不达。
+    m_eq = re.search(r'[=＝]\s*(-?\d+(?:\.\d+)?)\s*的?\s*(数量|多少|共)', q)
+    if attr_en and m_eq:
+        target = m_eq.group(1)
+        tv = float(target)
+        n = sum(1 for d in data.values()
+                if _num(_field(d, attr_en, aliases)) is not None
+                and float(_num(_field(d, attr_en, aliases))) == tv)
+        if n == 0:  # 可能以字符串存储
+            n = sum(1 for d in data.values() if str(_field(d, attr_en, aliases)).strip() == target)
+        cname = attr_cn or cn2cn.get(attr_en, attr_en)
+        return "%s=%s 的数量是 %d" % (cname, target, n)
+
+    # ---- 实体总数: 有多少台设备/产品总数 等 (实体类, 非类型值) ----
+    # 实体类中文名 -> URI 子串。仅当问题里"多少[台个条]/总数/共多少"直接修饰实体类词时才触发，
+    # 从而不误伤"有多少台空压机"(空压机是 deviceType 值, 走下方类型模板)。
+    # 优先用建库时 data profiling 生成的 entity_cn2en {中文实体名: 表名}（测线/炮点/项目/船…），
+    _mid = _count_filter_answer(q, data, D, aliases, cn2cn, attr_en, _MEASURE, _measure_for, names)
+    if _mid is not None:
+        return _mid
 
     # ---- 列出 / 有哪些 / 信息 ----
     if "列出" in q or "哪些" in q or "有哪些" in q or "信息" in q or "详情" in q or ("类型" in q and "多少" not in q):
@@ -2628,199 +2836,13 @@ def answer(q, data, D):
                             return "%s有：\n%s" % (cn, "、".join(names_list[:20]))
                         return "%s共 %d 个" % (cn, len(ents))
 
-    # ---- TopN (属性最高/最低的N个) ----
-    if attr_en and re.search(r'\d+\s*[台个条]', q) and _EXTREME.search(q):
-        n = int(_extract_nums(q)[0]) if _extract_nums(q) else 3
-        sub = _entity_subset(q, D, data)  # 极值消歧: 只在该实体类实例中求极值
-        items = [(d, _num(_field(d, attr_en, aliases))) for d in sub.values()]
-        items = [(d, v) for d, v in items if v is not None]
-        is_max = _is_max(q)
-        items.sort(key=lambda x: x[1], reverse=is_max)
-        cname = attr_cn or cn2cn.get(attr_en, attr_en)
-        rows = ["  - %s (%s=%s)" % (_display_name(d, aliases, default=""), cname, v) for d, v in items[:n]]
-        return "%s%s的%d个:\n%s" % ("最高" if is_max else "最低", cname, n, "\n".join(rows))
+    _agg = _aggregate_answer(q, data, D, aliases, cn2cn, attr_en, attr_cn)
+    if _agg is not None:
+        return _agg
 
-    # ---- 单极值 (属性最大/最小/最长/最贵等) ----
-    if attr_en and _EXTREME.search(q):
-        # 语义陷阱拦截: "最X的Y" 里 Y 是抽象概念(安全/风险/措施/问题等)而非数值实体时,
-        # 极值推断会把"最大的安全问题"误当成"容量最大"(只因为"最大"+数值字段匹配)。
-        # 若问题含抽象概念词且无具体实体/属性指称, 不触发极值, 返回"暂不支持"走上层LLM兜底。
-        _ABSTRACT_EXTREME = ("安全", "风险", "措施", "问题", "隐患", "方案", "建议", "原因",
-                             "意义", "价值", "影响", "作用", "注意", "管理", "工作", "经验",
-                             "挑战", "机会", "优势", "劣势", "趋势", "情况", "现状", "方向")
-        _has_abstract = any(w in q for w in _ABSTRACT_EXTREME)
-        _has_entity_ref = any(cn in q for cn in (D.get("entity_cn2en", {}) or {}))
-        _has_attr_ref = any(cn in q for cn in (D.get("attr_cn2en", {}) or {}))
-        if _has_abstract and not _has_entity_ref and not _has_attr_ref:
-            return MISS_ANSWER
-        sub = _entity_subset(q, D, data)  # 极值消歧(P1): 只在该实体类实例中求极值
-        items = [(d, _num(_field(d, attr_en, aliases))) for d in sub.values()]
-        items = [(d, v) for d, v in items if v is not None]
-        if items:
-            is_max = _is_max(q)
-            # bug-C: 并列极值须全部列出, 不能只取 max/min 首个导致漏报并列者
-            bestv = (max if is_max else min)(x[1] for x in items)
-            best = [d for d, v in items if v == bestv]
-            cname = attr_cn or cn2cn.get(attr_en, attr_en)
-            _note_rows([(d, bestv) for d in best], cname)
-            _names = "、".join(_display_name(d, aliases, default="") for d in best)
-            return "%s的记录: %s (%s=%s)" % (("最大" if is_max else "最小") + cname, _names, cname, bestv)
-
-    # ---- 平均 ----
-    if attr_en and ("平均" in q or "均值" in q):
-        sub = _entity_subset(q, D, data)  # 聚合作用域: 只在该实体类中平均
-        vals = [_num(_field(d, attr_en, aliases)) for d in sub.values()]
-        vals = [v for v in vals if v is not None]
-        if vals:
-            cname = attr_cn or cn2cn.get(attr_en, attr_en)
-            _note_rows([(d, _num(_field(d, attr_en, aliases))) for d in sub.values()
-                        if _num(_field(d, attr_en, aliases)) is not None],
-                       cname, lambda d: _num(_field(d, attr_en, aliases)))
-            return "%s平均值 %.2f (%d条)" % (cname, sum(vals)/len(vals), len(vals))
-
-    # ---- 总和 ----
-    if attr_en and any(k in q for k in ("总", "合计", "总和")):
-        sub = _entity_subset(q, D, data)  # 聚合作用域: 只在该实体类中求和
-        vals = [_num(_field(d, attr_en, aliases)) for d in sub.values()]
-        vals = [v for v in vals if v is not None]
-        if vals:
-            cname = attr_cn or cn2cn.get(attr_en, attr_en)
-            _note_rows([(d, _num(_field(d, attr_en, aliases))) for d in sub.values()
-                        if _num(_field(d, attr_en, aliases)) is not None],
-                       cname, lambda d: _num(_field(d, attr_en, aliases)))
-            return "%s总和 %.2f" % (cname, sum(vals))
-
-    # ---- 范围 (属性>N / <N / 在A到B) ----
-    if attr_en:
-        nums = _extract_nums(q)
-        has_gt = any(k in q for k in ("大于", "高于", "超过", "以上"))
-        has_lt = any(k in q for k in ("小于", "低于", "少于", "以下"))
-        if ("到" in q or "之间" in q) and len(nums) >= 2:
-            lo, hi = nums[0], nums[1]
-            matched = [(d, _num(_field(d, attr_en, aliases))) for d in data.values()]
-            cname = attr_cn or cn2cn.get(attr_en, attr_en)
-            matched = _note_rows([(d, v) for d, v in matched if v is not None and lo <= v <= hi],
-                                 cname)
-            return "%s在%s到%s之间的(%d):\n%s" % (cname, lo, hi, len(matched), _fmt_names([_display_name(d, aliases, default="") for d, _ in matched]))
-        elif has_gt and nums:
-            n = nums[0]
-            matched = [(d, _num(_field(d, attr_en, aliases))) for d in data.values()]
-            cname = attr_cn or cn2cn.get(attr_en, attr_en)
-            matched = _note_rows([(d, v) for d, v in matched if v is not None and v > n], cname)
-            return "%s大于%s的(%d):\n%s" % (cname, n, len(matched), _fmt_names([_display_name(d, aliases, default="") for d, _ in matched]))
-        elif has_lt and nums:
-            n = nums[0]
-            matched = [(d, _num(_field(d, attr_en, aliases))) for d in data.values()]
-            cname = attr_cn or cn2cn.get(attr_en, attr_en)
-            matched = _note_rows([(d, v) for d, v in matched if v is not None and v < n], cname)
-            return "%s小于%s的(%d):\n%s" % (cname, n, len(matched), _fmt_names([_display_name(d, aliases, default="") for d, _ in matched]))
-
-    # ---- 分组统计 ----
-    if "统计" in q or "分组" in q or ("按" in q and "和" in q):
-        grp_attrs = []
-        parts = re.findall(r'按([^\s和]+)', q)
-        for p in parts:
-            en = D.get("attr_cn2en", {}).get(p.strip())
-            if en:
-                grp_attrs.append(en)
-        # 处理 "按X和Y"
-        if not grp_attrs and "和" in q and "按" in q:
-            pieces = [x.strip() for x in q.split("和") if x.strip()]
-            for p in pieces:
-                p2 = p.replace("按", "")
-                en = D.get("attr_cn2en", {}).get(p2)
-                if en:
-                    grp_attrs.append(en)
-        if grp_attrs:
-            cnt = defaultdict(int)
-            for d in data.values():
-                key = tuple(_field(d, a, aliases) or "?" for a in grp_attrs)
-                cnt[key] += 1
-            cn_grp = [cn2cn.get(a, a) for a in grp_attrs]
-            return "按%s统计:\n%s" % ("和".join(cn_grp), "\n".join(f"  {'/'.join(k)}: {v}条" for k, v in cnt.items()))
-
-    # ---- 反查: 哪些[属性]=值 ----
-    if attr_en and ("哪些" in q or "是什么" in q):
-        cname = attr_cn or cn2cn.get(attr_en, attr_en)
-        matched = _note_rows([(d, _field(d, attr_en, aliases)) for d in data.values()
-                              if _field(d, attr_en, aliases)], cname)
-        return "%s信息:\n%s" % (cname, "\n".join(f"  {_display_name(d, aliases, default='')}: {v}" for d, v in matched[:20]))
-
-    # ---- 属性值过滤计数 (泛化): "不锈钢波纹管的数量" / "船坞的数量" ----
-    # data profiling 未覆盖的复合/取值过滤计数兜底（位于所有具名模板之后）。
-    # 去掉调试后缀("单字段取值"), 给用户可读的计数回答。
-    # 批 2 收紧(修编造): ① 极值问句(含"最X")不落到此兜底 —— 否则"设备中纯度最大是多少"
-    # 会被答成"符合条件共 2 条"(与问题无关的计数, 评测记为编造); ② "裸实体计数"形式的
-    # 跨域问句(如"有多少个催化剂"/"催化剂总数")不落到此兜底 —— 否则会命中数据里偶然同名的
-    # 取值答成"符合条件共 1 条"。两种情况都该如实拒答。
-    # 注意: 只拦"裸实体计数"这一形态, 不拦"X的数量"这类取值过滤(如"法兰的数量"),
-    # 否则会误伤问句含取值词的正常过滤计数。
-    _bare_entity_count = bool(re.search(r"(有多少个?|多少个|共多少|有多少)[\u4e00-\u9fff]{1,8}$", q)) \
-        or bool(re.search(r"^[\u4e00-\u9fff]{1,8}总数\s*$", q))
-    # 🔴 M15-8：问句点名了具体实体时，不能落到"取值过滤计数"兜底。
-    #    症状：「AC-01 的投用年份是多少」答"符合条件共 319 条"——
-    #    `_value_filter_count` 把 `AC-01` 当成一个"取值"去数有多少设备带这个值，
-    #    于是数出全库条数。实测 v5 台账上「AC-01 的额定功率是多少」同样答 340 条。
-    #
-    #    根因与 M15-1（`-` 被当厂商名）是**同一类**：没把设备 ID 当实体，只当字符串。
-    #    `_bare_entity_count` 那条拦不住，因为问句结尾是"是多少"不是纯数量问法。
-    #
-    #    ⚠️ 匹配要用**键里的编号段还原**：`data` 的键是 URI 形式（`AC_01_AssetData`、
-    #    连字符被写成下划线），而问句里是 `AC-01`。直接拿 `_display_name` 比对是没用的
-    #    —— AAS 视图下它返回空串（实测），守卫会永远失配。第一版就栽在这里。
-    # ⚠️ 匹配必须**跨段重组**：`data` 的键是 URI 形式，而连字符被写成下划线，
-    #    切分后是 `urn_ledger_AC_01_AssetData` → ['urn','ledger','AC','01','AssetData']，
-    #    单段永远拼不回 `AC-01`。
-    #
-    #    🔴 判据必须是「**字母段 + 数字段**相邻」这个**正向**形状，
-    #       不能反过来"过滤掉纯字母段"——设备编号的字母段（AC/TK/CV）本身就是纯字母，
-    #       过滤掉它就把编号拆散了（实测 segs 变成 ['ledger','01','AssetData']，
-    #       pair 全是 ledger-01 这种垃圾，永远匹配不上）。这个反向规则试了两版都失配。
-    _named_entity = bool(_instance_name_in_q(q, data))
-    _Q = re.sub(r"\s+", "", q)
-    _PAIR = re.compile(r"^([A-Za-z]{2,4})(\d{1,4})$")
-    for _nm in data:
-        _segs = str(_nm).split("_")
-        for _i in range(len(_segs) - 1):
-            _m = _PAIR.match(_segs[_i] + _segs[_i + 1])
-            if not _m:
-                continue
-            _letters, _digits = _m.group(1), _m.group(2)
-            # 问句里三种写法都要认：AC-01 / AC_01 / AC01
-            if ("%s-%s" % (_letters, _digits) in _Q
-                    or "%s%s" % (_letters, _digits) in _Q
-                    or "%s_%s" % (_letters, _digits) in _Q):
-                _named_entity = True
-                break
-        if _named_entity:
-            break
-    if not _named_entity:
-        for _cn, _uri in (get_entity_cn2uri() or {}).items():
-            if _cn and len(_cn) >= 2 and _cn in q:
-                _named_entity = True
-                break
-    if not _named_entity and not _EXTREME.search(q) \
-            and not (is_cross_domain_data_query(q, D) and _bare_entity_count):
-        _vc = _value_filter_count(q, data, with_names=True)
-        if _vc:
-            _names_vc = _vc[2] if len(_vc) > 2 else []
-            _note_rows([(nm, data.get(nm)) for nm in _names_vc if nm in data], "取值匹配")
-            return "符合条件共 %d 条" % _vc[0]
-
-    # ---- 总数: 一共有多少条记录 ----
-    # 2026-11-19 审计修：原条件是 (... ) and ("记录" in q or "多少" in q)，
-    # "多少"太宽 —— "空压机有多少台" 没有"一共/总共"，却被判成问全库总数，
-    # 答出"一共有 19 条记录"（19 是全库记录数，与空压机无关）。
-    # 这个分支只该答"全库有多少条记录"这类元查询，所以必须点到"记录/数据"。
-    if ("一共" in q or "总共有" in q or "总共" in q) and ("记录" in q or "数据" in q):
-        # bug-A: out-of-KB 实体计数不得被静默答成全库总数。
-        # 守卫复用 is_cross_domain_data_query/kb_vocab: 若该数据查询不含本KB任何领域词
-        # (实体类/类型/状态/区域/属性), 说明问的是库外概念(如"多少个阀门") → 诚实提示, 不回全库条数。
-        # 但"记录/数据"这类对本库全体记录的元查询(如"一共有多少条记录")仍答总数, 不误伤。
-        if is_cross_domain_data_query(q, D) and not re.search(r'(记录|数据)', q):
-            return "无相关数据，该知识库不含所问的实体概念"
-        _note_rows([(k, d) for k, d in data.items()], "计数", lambda d: 1)
-        return "一共有 %d 条记录" % len(data)
+    _fb = _fallback_count_answer(q, data, D)
+    if _fb is not None:
+        return _fb
 
     return MISS_ANSWER
 
