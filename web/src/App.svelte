@@ -2039,7 +2039,7 @@ setStatus('info', `正在用「${industry}」数据自动建模…`);
     background: transparent; color: var(--txt-sub); cursor: pointer; transition: all .15s;
   }
   .login-tab:hover { color: var(--txt); }
-  .login-tab.on { background: var(--brand); color: var(--text-inverse); box-shadow: 0 2px 6px rgba(13,148,136,.3); }
+  .login-tab.on { background: var(--brand); color: var(--text-inverse); box-shadow: var(--shadow-hover); }
   .login-input {
     /* 控件高度跟基座同档：表单类 38px（--ctl-h-lg），不再用 padding 撑 */
     width: 100%; height: var(--ctl-h-lg); margin-bottom: 12px; padding: 0 12px; font-size: var(--fs-14);
@@ -2227,7 +2227,7 @@ setStatus('info', `正在用「${industry}」数据自动建模…`);
   }
   .tab.active::after {
     content: ''; position: absolute; left: 14px; right: 14px; bottom: 0;
-    height: 3px; border-radius: 3px 3px 0 0; background: var(--brand);
+    height: 3px; border-radius: var(--radius-xs) var(--radius-xs) 0 0; background: var(--brand);
   }
   .tab-icon { font-size: var(--fs-14); }
 
