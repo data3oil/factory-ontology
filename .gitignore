@@ -160,3 +160,6 @@ web/server/index.js.bak_preevidence_*
 
 # 本机改前备份（不入库）
 _bak_frontend_*/
+
+# 评测页自检运行产物（每次 verify.py 覆盖，不入库）
+demo/eval-page/_last_run.json

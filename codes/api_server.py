@@ -290,6 +290,25 @@ D = v3.load_dict(FOOD_LEX)
 QDATA = v3.build_data(v3.parse_nt(FOOD_NT), D)
 _KB_INDEX_CACHE = {}  # 多租户: {kb} 独立的 BM25/向量索引缓存
 
+# 全局状态原子替换(2026-12-02)：graph/labels/vi/rev/QDATA 供本体管理端点(导出/溯源/统计)读取。
+# 原先重建端点分两次赋值(图先换、QDATA 后换)，并发请求可能读到"新图 + 旧 QDATA"的混合态。
+# 统一构建到局部变量后一次性替换；读侧单条 global 绑定本身原子，配合 GIL 保证整体一致。
+_GRAPH_STATE_LOCK = threading.Lock()
+
+
+def _rebuild_global_state(kb=None):
+    """原子重建本体管理端点所用的全局状态。返回新图节点数。"""
+    global graph, labels, vi, rev, QDATA
+    kb = (kb or KB_NAME).strip()
+    with _GRAPH_STATE_LOCK:
+        g, lb, v, rv = _reload(kb)                       # 内含缓存失效
+        kbc = KBS.get(kb) or {}
+        lex_file = os.path.join(ROOT, "config", kbc.get("lexicon", f"lexicon_{kb}.json"))
+        qd = v3.build_data(v3.parse_nt(_nt_path_for(kb)), v3.load_dict(lex_file))
+        # 一次性整体替换：并发读要么全旧、要么全新，不会读到半新半旧
+        graph, labels, vi, rev, QDATA = g, lb, v, rv, qd
+    return len(graph)
+
 # A1(2026-09-25): 服务启动即读取持久化激活态（单一真相源），并留日志便于现场核对。
 ACTIVE_AT_START = _read_active()
 logger.info("启动读取激活态: kb=%s  (文件 %s)",
@@ -1572,11 +1591,94 @@ async def admin_upload(file: UploadFile = File(...), table: str = Query("product
     with open(dest, "wb") as f:
         f.write(content)
     # 重建(强制, 让新数据生效) —— 通用路径: 按 kb 配置重载, 不写死文件名
-    global graph, labels, vi, rev, QDATA
-    graph, labels, vi, rev = _reload()
-    QDATA = v3.build_data(v3.parse_nt(_nt_path_for(KB_NAME)), D)
+    nodes = _rebuild_global_state(KB_NAME)
     logger.info("上传 %s -> %s, 本体已重建", fname, dest)
-    return {"ok": True, "file": fname, "table": target, "nodes": len(graph)}
+    return {"ok": True, "file": fname, "table": target, "nodes": nodes}
+
+
+# ── 非结构化文档入库(2026-12-02) ─────────────────────────────────────────
+# 仓库早有 knowledge/{ingest,chunk,embed,store} 与 ask_service 的 doc 检索分支，
+# 但缺一个把用户自己的工艺文件/检修记录喂进来的 HTTP 入口。这里补上：
+# 解析 → 切块 → 向量化 → 按 kb 隔离入库，随后 /api/ask 的 doc 分支即可检索到原文切块。
+# 安全：admin 鉴权 + 扩展名白名单 + kb 目录隔离(_kb_dir) + 复用全局上传体积上限。
+_DOC_EXT_ALLOW = {".pdf", ".docx", ".doc", ".txt", ".md"}
+
+
+@app.post("/api/admin/doc/ingest", dependencies=[Depends(require_admin)])
+async def admin_doc_ingest(file: UploadFile = File(...),
+                           kb: str = Query(None, description="目标知识库，缺省=当前激活 kb")):
+    """管理操作: 上传一份非结构化文档(PDF/DOCX/TXT/MD)，解析切块后入该 kb 的知识库。
+
+    入库后问答的 doc 分支(knowledge.rag)可检索到原文切块，answer 附溯源，不生成编造内容。
+    解析/向量化依赖本机可选库(pdfplumber/python-docx/chromadb/Ollama)；缺依赖或向量服务
+    不可用时如实返回 ok=false + reason，不写半截数据。
+    """
+    target_kb = (kb or _active_kb(KB_NAME)).strip()
+    kbdir = _kb_dir(target_kb)  # 内含 kb 名合法性校验(路径穿越防护) + 租户隔离目录
+    if not kbdir:
+        raise HTTPException(400, "非法知识库名")
+    fname = os.path.basename(file.filename or "document")
+    ext = os.path.splitext(fname)[1].lower()
+    if ext not in _DOC_EXT_ALLOW:
+        raise HTTPException(400, "不支持的文档类型，仅 PDF/DOCX/DOC/TXT/MD")
+    try:
+        content = await _read_upload_capped(file)
+    except UploadTooLarge:
+        raise HTTPException(413, "文件过大: 超过上限 %.0fMB" % MAX_UPLOAD_MB)
+    # 落临时文件给解析库读(.md 不是 ingest 原生支持的格式，按纯文本处理)
+    tmp_dir = os.path.join(ROOT, "output", "_tmp_uploads")
+    os.makedirs(tmp_dir, exist_ok=True)
+    tmp_path = os.path.join(tmp_dir, "%s_%s%s" % (target_kb, os.urandom(4).hex(), ext))
+    try:
+        with open(tmp_path, "wb") as f:
+            f.write(content)
+        from knowledge.ingest import extract_text
+        from knowledge.chunk import chunk_text
+        from knowledge.embed import embed_chunks
+        from knowledge.store import KnowledgeStore
+
+        parsed = extract_text(tmp_path)
+        if not parsed or not parsed.get("raw_text"):
+            return {"ok": False, "reason": "文档解析为空或缺少解析依赖"}
+        chunks = chunk_text(parsed["raw_text"])
+        if not chunks:
+            return {"ok": False, "reason": "文档无可切分内容"}
+        vectors = embed_chunks(chunks)
+        if not vectors or len(vectors) != len(chunks):
+            return {"ok": False, "reason": "向量化失败(检查本机 Ollama 与 embedding 模型)"}
+        doc_id = "%s_%s" % (target_kb, os.path.splitext(fname)[0])
+        store = KnowledgeStore(kbdir)
+        if not store.add_doc(doc_id, parsed.get("title") or fname, chunks, vectors):
+            return {"ok": False, "reason": "入库失败(检查 chromadb 依赖)"}
+        logger.info("文档入库: %s -> kb=%s, %d 块", fname, target_kb, len(chunks))
+        return {"ok": True, "file": fname, "kb": target_kb, "doc_id": doc_id,
+                "chunks": len(chunks)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        note_swallow("doc_ingest", e)
+        return {"ok": False, "reason": "入库异常: %s" % e}
+    finally:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except Exception:
+            pass
+
+
+@app.get("/api/admin/doc/list", dependencies=[Depends(require_admin)])
+def admin_doc_list(kb: str = Query(None, description="知识库，缺省=当前激活 kb")):
+    """管理操作: 列出某 kb 已入库的文档(来自知识库 store)。"""
+    target_kb = (kb or _active_kb(KB_NAME)).strip()
+    kbdir = _kb_dir(target_kb)
+    if not kbdir:
+        raise HTTPException(400, "非法知识库名")
+    try:
+        from knowledge.store import KnowledgeStore
+        return {"ok": True, "kb": target_kb, "docs": KnowledgeStore(kbdir).list_docs()}
+    except Exception as e:
+        note_swallow("doc_list", e)
+        return {"ok": False, "reason": "读取失败: %s" % e}
 
 
 @app.get("/api/admin/kbs", dependencies=[Depends(require_admin)])
@@ -1755,17 +1857,14 @@ def _reverse_trace(raw_id):
 @app.post("/api/admin/rebuild", dependencies=[Depends(require_admin)])
 def admin_rebuild():
     """管理操作: 强制重建本体(接新数据后调用)。"""
-    global graph, labels, vi, rev, QDATA
-    graph, labels, vi, rev = _reload()
-    QDATA = v3.build_data(v3.parse_nt(_nt_path_for(KB_NAME)), D)
-    logger.info("本体已重建, 节点=%d", len(graph))
-    return {"ok": True, "message": "本体已重建", "nodes": len(graph)}
+    nodes = _rebuild_global_state(KB_NAME)
+    logger.info("本体已重建, 节点=%d", nodes)
+    return {"ok": True, "message": "本体已重建", "nodes": nodes}
 
 
 @app.post("/api/admin/sync", dependencies=[Depends(require_admin)])
 def admin_sync():
     """管理操作: 实时数据同步 — 重读知识库数据目录(若 KB 配置了外部源则先 data_import), 再重建本体。"""
-    global graph, labels, vi, rev, QDATA
     src = _kb.get("source")
     imported = None
     if src:
@@ -1774,10 +1873,9 @@ def admin_sync():
             imported = import_source(os.path.join(ROOT, src))
         except Exception as e:
             logger.warning("data_import 失败(用现有数据): %s", e)
-    graph, labels, vi, rev = _reload()
-    QDATA = v3.build_data(v3.parse_nt(_nt_path_for(KB_NAME)), D)
+    nodes = _rebuild_global_state(KB_NAME)
     evolve = _auto_evolve_after_sync()
-    return {"ok": True, "kb": KB_NAME, "imported": imported, "nodes": len(graph),
+    return {"ok": True, "kb": KB_NAME, "imported": imported, "nodes": nodes,
             "message": "已实时同步", "evolve": evolve}
 
 
@@ -2198,7 +2296,14 @@ def ask(req: AskReq):
     返回(兼容旧字段 + 蓝图字段):
       {ok, mode, answer, evidence:[{entity,attr,value,source,score}],
        engines:[rule/graph/vector/bm25/doc], structured?, no_basis, kb}
-    融合链每步命中即记录 engines; 全部答不上时 LLM 兜底, evidence 空数组 + no_basis=True。
+    融合链每步命中即记录 engines; 全部答不上时 LLM 兜底, no_basis=True。
+
+    evidence 契约(2026-12-02 收口, 以代码行为为准):
+      - 规则/逻辑/检索等任一路给出可溯源答案时, evidence 为命中项的依据数组;
+      - 未命中(no_basis=True)分两种: 若检索到实体线索(hybrid 候选), evidence 保留这些
+        线索供调用方溯源/调试(此时 answer 是无据引导语, 不得把 evidence 当成答案依据);
+        若连线索都没有(如 LLM 兜底), evidence 为空数组。
+      调用方判断"有没有可靠答案"必须看 no_basis / mode, 不要用 evidence 长度推断。
     """
     start = time.time()
     # A4(2026-09-25): 未显式指定 kb 时，问答默认跟随**当前激活 kb**（单一真相源），

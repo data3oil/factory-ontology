@@ -19,6 +19,7 @@ import re
 import time
 
 import axiom_reason as ar
+from logging_util import note_swallow
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 AX_DIR = os.path.join(ROOT, "config", "axioms")
@@ -170,8 +171,9 @@ def save(kb, doc, backup=True):
             bak = p + ".bak_%s" % time.strftime("%Y%m%d_%H%M%S")
             with io.open(p, encoding="utf-8") as src, io.open(bak, "w", encoding="utf-8") as dst:
                 dst.write(src.read())
-        except OSError:
-            pass
+        except OSError as _ex:
+            # 2026-12-02：备份失败意味着"改坏了没退路"，必须留痕
+            note_swallow("axiom_service.save backup", _ex)
     doc.setdefault("kb", kb)
     doc["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
     tmp = p + ".tmp"
@@ -319,17 +321,23 @@ def generate(kb):
     types = _individual_types(triples, classes)
     edges = _observed_edges(triples, types)
 
-    # 角色识别
+    # 角色识别：按库显式映射优先，其次全局关键词匹配。
+    # 2026-12-02：词表认不出 ship_vessels / library_inventory 这类表名时，
+    # 可在 _seed.json 的 overrides[kb] 里声明 {类名: 角色}，不硬编进代码。
+    overrides = (seed.get("overrides") or {}).get(kb) or {}
     role_classes = {}
     for cls in classes:
         if not types or cls not in set(types.values()):
             continue
-        role = _role_of(cls, seed.get("roles"))
+        role = overrides.get(cls) or _role_of(cls, seed.get("roles"))
         if role:
             role_classes.setdefault(role, []).append(cls)
     for r, cs in role_classes.items():
         cs.sort()
         doc["seed_report"]["roles"][r] = cs
+    if overrides:
+        doc["seed_report"]["overrides_used"] = {c: r for c, r in overrides.items()
+                                                  if any(c in cs for cs in role_classes.values())}
 
     # 属性链：从源角色到目标角色找路径
     for spec in seed.get("chains") or []:

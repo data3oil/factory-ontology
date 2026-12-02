@@ -588,6 +588,8 @@ python api_server.py          # http://localhost:8000
 | `GET /api/scan?code=***` | 扫码溯源 |
 | `GET /api/stats` | 知识库统计 |
 | `POST /api/admin/rebuild` | 接新数据后强制重建本体（需 admin Key） |
+| `POST /api/admin/doc/ingest?kb=valve` | 上传 PDF/DOCX/TXT/MD，解析切块入该库知识库；随后 `/api/ask` 的 doc 分支可检索到原文（需 admin Key） |
+| `GET /api/admin/doc/list?kb=valve` | 列出该库已入库文档（需 admin Key） |
 | `GET /api/admin/audit` | 审计日志查询 |
 | `GET /metrics` | 请求计数指标 |
 | `GET /api/ontology/evolve/pending` | 本体自演进：待确认候选（只读，不改词典） |
@@ -766,7 +768,7 @@ start.bat      # Windows
 - **本体定位**：轻量 JSON schema + 一层人可读的公理集，**不是 W3C OWL/RDFS 完整推理体系**。推理机只做前向链（RDFS 继承 / domain-range / 属性链 / 单值 / 不相交 / 业务规则），没有反向链、没有 sameAs、不做基数求解；撞到矛盾只报告不修；产物写 `output/reason/` 与 `closure.nt`，**不写回** `output/<kb>.nt`
 - **公理集覆盖面**：种子靠表名里的词认角色，认不出的行业生成的是空公理集 + 一条跳过原因，不硬编。21 个注册库里 5 个已有分库公理集文件（valve / food / chem / bellows / seismic），但只有 valve / food 实际跑出并验证过推理效果（+194 / +22 条），其余 16 个还没有分库公理集文件
 - **命名空间处理**：数据里「类」和「对象属性」不在同一个 `#` 前缀时（食品库就是这样），按局部名做**唯一**匹配回退到数据里真实的 IRI，回退明细写进报告的 `prefix_fallbacks`；有歧义就不推
-- **数据形态**：最适配结构化台账（单表/多表 CSV）；不处理非结构化文本，无大规模语义检索（种子定位是子串匹配 + 同义词扩展）
+- **数据形态**：最适配结构化台账（单表/多表 CSV）。非结构化文档（PDF/DOCX/TXT/MD）经 `/api/admin/doc/ingest` 入库后可被问答的 doc 分支检索，答案附原文切块出处，不生成编造内容；这部分走向量语义检索，依赖本机 Ollama embedding 与 chromadb，缺依赖时如实降级。本体公理的种子定位仍是子串匹配 + 同义词扩展，不走语义检索
 - **规模**：内存图为主，台账级（≤10 万实体）；SQLite 图持久化（`graph_store.py`）已恢复但加载仍慢于直接解析，小库继续走内存图；20 万实体本机未跑完，**没有**百万级实体方案，详见 `docs/规模化.md`
 - **词典校对**：自动词典偶有误判，关键字段需人工确认；本体自演进的候选质量取决于提取器——LLM 不可用时降级为 n-gram 滑窗，会切出「已入库」「华北」这类碎片，必须人工筛；本仓库内该能力目前只经自检门验证，尚未沉淀真实并入成果（现有别名仍来自正常建库与人工维护）
 - **LLM 稳定性**：本地小模型偶发空响应，生产建议用更强模型

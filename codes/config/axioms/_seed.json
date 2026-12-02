@@ -63,8 +63,39 @@
         "label": "质检记录",
         "terms": ["质检", "检验", "检测", "查过什么", "检了什么"]
       }
+    },
+    {
+      "id": "SEED-C03",
+      "label": "订单关联产品",
+      "from_role": "sale",
+      "to_role": "product",
+      "implies": "ordersProduct",
+      "max_steps": 2,
+      "ask": {
+        "label": "订单产品",
+        "terms": ["订单里有哪些产品", "订了什么", "买了什么", "订单产品", "包含哪些产品"]
+      }
+    },
+    {
+      "id": "SEED-C04",
+      "label": "订单关联客户",
+      "from_role": "sale",
+      "to_role": "customer",
+      "implies": "ordersCustomer",
+      "max_steps": 2,
+      "ask": {
+        "label": "订单客户",
+        "terms": ["订单客户", "谁下的单", "哪个客户", "下单的是谁"]
+      }
     }
   ],
+
+  "_overrides_note": "按库显式映射：{kb: {类名: 角色}}。命中时优先于上面 roles 的关键词匹配，用于 ship_vessels / library_inventory 这类词表认不出的表名。类名取该库 .nt 的类本地名，可用 `python scripts/list_axiom_classes.py` 查看。",
+  "overrides": {
+    "ship": {
+      "Ship_vessels": "product"
+    }
+  },
 
   "qc_rule": {
     "id": "SEED-BR01",

@@ -85,8 +85,10 @@ def _lexicon_path(kb):
             meta = (json.load(f).get("kbs") or {}).get(kb) or {}
         if meta.get("lexicon"):
             return os.path.join(CONFIG_DIR, meta["lexicon"])
-    except Exception:
-        pass
+    except Exception as _ex:
+        # 2026-12-02：kbs.json 读失败会让所有 kb 回退默认词典名，表现为"词典内容不对"，必须留痕
+        from logging_util import note_swallow
+        note_swallow("ontology_evolve._lexicon_path", _ex)
     return os.path.join(CONFIG_DIR, "lexicon_%s.json" % kb)
 
 

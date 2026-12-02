@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>factory-ontology 问答能力实测</title>
+<style>
+  :root{
+    --bg:#f7f8fa; --card:#fff; --ink:#1a1d24; --sub:#5a6270; --line:#e4e7ec;
+    --accent:#1f6feb; --good:#1a7f4b; --goodbg:#e8f5ee; --warn:#b25b00;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .wrap{max-width:960px;margin:0 auto;padding:48px 20px 80px}
+  h1{font-size:30px;margin:0 0 8px;letter-spacing:-.5px}
+  .lead{color:var(--sub);font-size:16px;margin:0 0 32px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:24px 28px;margin-bottom:20px}
+  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:8px}
+  .metric{text-align:center}
+  .metric .num{font-size:38px;font-weight:650;line-height:1.1;color:var(--good)}
+  .metric .num.sm{font-size:30px}
+  .metric .lab{color:var(--sub);font-size:13px;margin-top:6px}
+  h2{font-size:19px;margin:0 0 16px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
+  th{color:var(--sub);font-weight:600;font-size:13px}
+  td.n{text-align:right;font-variant-numeric:tabular-nums}
+  .pill{display:inline-block;background:var(--goodbg);color:var(--good);
+    padding:2px 9px;border-radius:20px;font-size:12px}
+  .qa{border-left:3px solid var(--accent);padding:10px 16px;margin:12px 0;background:#fafbfd}
+  .qa .q{font-weight:600}
+  .qa .a{color:var(--sub);margin-top:4px}
+  .qa.refuse{border-left-color:var(--warn)}
+  code,pre{font-family:"Cascadia Code",Consolas,monospace}
+  pre{background:#1e2229;color:#e8eaed;padding:16px 18px;border-radius:8px;
+    overflow-x:auto;font-size:13px;line-height:1.55}
+  .note{background:#fff8e8;border:1px solid #f0dfb8;border-radius:8px;
+    padding:14px 18px;color:#6b5316;font-size:14px}
+  .foot{color:var(--sub);font-size:13px;text-align:center;margin-top:36px}
+  @media(max-width:640px){.metrics{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>factory-ontology 问答能力实测</h1>
+  <p class="lead">不启服务、不调模型、零第三方依赖。下面是一个命令跑出来的真实结果，你可以自己复现。</p>
+
+  <div class="card">
+    <h2>一次跑完的总账</h2>
+    <div class="metrics">
+      <div class="metric"><div class="num">331</div><div class="lab">测试题总数</div></div>
+      <div class="metric"><div class="num">100%</div><div class="lab">可答题命中率（250 题）</div></div>
+      <div class="metric"><div class="num">0</div><div class="lab">答错</div></div>
+      <div class="metric"><div class="num">0</div><div class="lab">编造（81 题无答案）</div></div>
+    </div>
+    <p style="color:var(--sub);font-size:13px;margin:18px 0 0">
+      题库由真实 CSV 数据和词典确定性生成，标准答案从数据算出，不经人工标注、不调大模型。
+      判分把「没答上」「答错」「瞎编」分开统计，编造单独计零。
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>8 个行业库逐一看</h2>
+    <table>
+      <thead><tr><th>知识库</th><th class="n">题数</th><th class="n">可答</th>
+        <th class="n">命中率</th><th class="n">无答案</th><th class="n">正确拒答</th><th class="n">编造</th></tr></thead>
+      <tbody>
+        <tr><td>ai4i 工业设备</td><td class="n">42</td><td class="n">31</td><td class="n"><span class="pill">100%</span></td><td class="n">11</td><td class="n">11</td><td class="n">0</td></tr>
+        <tr><td>auto_parts 汽配</td><td class="n">44</td><td class="n">35</td><td class="n"><span class="pill">100%</span></td><td class="n">9</td><td class="n">9</td><td class="n">0</td></tr>
+        <tr><td>chem 化工</td><td class="n">46</td><td class="n">35</td><td class="n"><span class="pill">100%</span></td><td class="n">11</td><td class="n">11</td><td class="n">0</td></tr>
+        <tr><td>energy_station 能源站</td><td class="n">37</td><td class="n">27</td><td class="n"><span class="pill">100%</span></td><td class="n">10</td><td class="n">10</td><td class="n">0</td></tr>
+        <tr><td>food 食品</td><td class="n">44</td><td class="n">35</td><td class="n"><span class="pill">100%</span></td><td class="n">9</td><td class="n">9</td><td class="n">0</td></tr>
+        <tr><td>library 图书馆</td><td class="n">35</td><td class="n">24</td><td class="n"><span class="pill">100%</span></td><td class="n">11</td><td class="n">11</td><td class="n">0</td></tr>
+        <tr><td>manufacturing 制造</td><td class="n">33</td><td class="n">24</td><td class="n"><span class="pill">100%</span></td><td class="n">9</td><td class="n">9</td><td class="n">0</td></tr>
+        <tr><td>valve 阀门</td><td class="n">50</td><td class="n">39</td><td class="n"><span class="pill">100%</span></td><td class="n">11</td><td class="n">11</td><td class="n">0</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>题目长什么样（以阀门库为例）</h2>
+    <div class="qa"><div class="q">有多少个产品</div><div class="a">答案：8</div></div>
+    <div class="qa"><div class="q">产品中价格最小是多少</div><div class="a">答案：1023</div></div>
+    <div class="qa"><div class="q">产品的类型有哪些</div><div class="a">答案：安全阀、截止阀、止回阀、球阀、蝶阀、闸阀</div></div>
+    <div class="qa"><div class="q">设备总数</div><div class="a">答案：10</div></div>
+    <div class="qa refuse"><div class="q">有多少个洗衣机</div><div class="a">正确拒答：库里没有这类实体，不编数字</div></div>
+    <p style="color:var(--sub);font-size:13px;margin:16px 0 0">
+      五类问法覆盖：属性问、类型问、多实体/跨表、否定与比较、库里根本没有的东西。
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>自己跑一遍</h2>
+    <pre>git clone https://github.com/data3oil/factory-ontology.git
+cd factory-ontology
+python demo/eval-page/verify.py</pre>
+    <p style="color:var(--sub);font-size:13px;margin:14px 0 0">
+      只依赖 Python 标准库，不需要 pip install，不需要起 HTTP 服务。
+      输出机器可读 JSON，末行 <code>verdict: PASS</code> 表示达到基线。
+      退出码 0 通过、1 退化、2 环境问题，可直接接 CI。
+    </p>
+  </div>
+
+  <div class="note">
+    <strong>这套数字说明什么，不说明什么：</strong>它测的是确定性规则引擎在结构化台账数据上的表现，
+    题目范围限定在数量/极值/均值/过滤/范围/计数和诚实拒答。开放式问题、跨文档推理、
+    非结构化文本不在这个评测集覆盖范围内。测试集由同一套生成器产出，用的是规则层确定性问法，
+    这是「已知能力基线」，不等于「任意问法的真实命中率」。
+  </div>
+
+  <div class="foot">数据取自仓库 scripts/eval_qa.py 基线 · 2026-12-02</div>
+</div>
+</body>
+</html>

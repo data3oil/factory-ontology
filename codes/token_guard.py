@@ -45,6 +45,7 @@ import sqlite3
 import hashlib
 import threading
 from datetime import datetime
+from logging_util import note_swallow
 
 __all__ = ["TokenGuard", "state_dir", "db_path", "config", "now"]
 
@@ -171,8 +172,9 @@ class TokenGuard(object):
             # WAL 是库文件属性，一条连接设一次即持久；后续连接再设是幂等的，但会抢写锁
             raw.execute("PRAGMA journal_mode=WAL")
             raw.execute("PRAGMA synchronous=NORMAL")
-        except Exception:
-            pass
+        except Exception as _ex:
+            # 2026-12-02：PRAGMA 失败说明库文件/权限有问题，静默会让"配置损坏"表现为"令牌状态错乱"
+            note_swallow("token_guard._conn PRAGMA", _ex)
         c = _ThreadConn(raw)
         self._local.conn = c
         return c
