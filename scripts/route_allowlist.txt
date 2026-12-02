@@ -10,3 +10,6 @@
 /api/flows/{flow_id}/run      流程编排执行（编排页只读状态，执行走 CLI 与运维脚本）
 /api/kbs/{kb}/examples        知识库示例问题读写（前端问答页改用 /api/ontology/examples）
 /api/evidence/rebuild   证据索引重建（运维用，需 key，界面不设入口）
+# —— 非结构化文档入库：实施期灌文档，走 CLI/运维脚本，界面不设入口 ——
+/api/admin/doc/ingest   文档入库（实施期上传工艺文件/检修记录建索引，需 admin key，由脚本调用）
+/api/admin/doc/list    文档入库列表（运维核对已入库文档，需 admin key，由脚本调用）
