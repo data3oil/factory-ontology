@@ -143,6 +143,7 @@ def expand(text, qset, bridge, limit=8):
                     continue
                 seen.add(term)
                 out.append({'term': term, 'reason': 'alias', 'weight': ALIAS_WEIGHT})
+    # best-effort: 语义桥是加料，词典结构异常时退回「不加词」而不是让检索失败
     except Exception:
         pass
     out.sort(key=lambda d: (-d['weight'], -len(d['term'])))

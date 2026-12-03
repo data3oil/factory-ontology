@@ -192,6 +192,7 @@ def score(q, seg, context=None, db=None, mode=None):
                     meta = {'tier': row[1], 'degraded': False,
                             'why': '缓存命中', 'cached': True}
                     return _clamp(float(row[0])), meta
+            # best-effort: 判定缓存表缺失/损坏时按未命中处理，不影响判定本身
             except Exception:
                 pass
         if tier == 'coverage':
@@ -203,6 +204,7 @@ def score(q, seg, context=None, db=None, mode=None):
         if db is not None:
             try:
                 _cache_write(db, qh, sh, ch, s, meta['tier'])
+            # best-effort: 缓存写失败只影响下次命中率，不回滚判定结果
             except Exception:
                 pass
         return _clamp(float(s)), meta
