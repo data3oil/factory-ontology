@@ -15,11 +15,12 @@
 3. 不判定边界：无答案、no_basis、无证据、evidence 非 list 一律返回 None；
 4. 输入容错：coverage 为数字字符串时按数值处理（记录当前行为，不判断对错）；
 5. 红线：chain 无论携带什么字段，都不得污染顶层 answer / hit / evidence；
-6. 只读性：judge() 不修改入参，挂载层不修改既有 answer/hit/evidence/coverage。
+6. 契约形状闸：chain 自带 answer/hit 视为越权，整条丢弃并写 advisory_error；
+7. 只读性：judge() 不修改入参，挂载层不修改既有 answer/hit/evidence/coverage。
 
-注：挂载层的 advisory_error 闸防的是「挂载函数自身越权改写」，当前实现不会
-拦截 chain 内自带的 answer/hit（judge() 字段白名单使这一路径不可达）。该边界
-作为纵深防御建议记录，不在本门断言范围。
+注：形状闸（2026-12-03 加固）补的是原红线闸的盲区——原闸只比对挂载前后
+result 的 answer/hit，chain 自带同名字段会绕过。现在字段出现即拒绝，异常
+显式可见。judge() 字段白名单使正常路径不受影响，门内亦断言合法 chain 不误杀。
 
 用法：
   <python> scripts/verify_evidence_chain.py
@@ -164,14 +165,11 @@ def check_input_tolerance():
 
 
 def check_redline():
-    """红线：chain 里的任何字段都不得污染顶层 answer/hit。
+    """红线：chain 携带越权字段时，顶层 answer/hit/evidence 绝不被污染。
 
-    边界说明（2026-12-03 实测固定）：`attach_evidence_chain` 的红线闸比对的是
-    「挂载前后 result 的 answer/hit」，防的是挂载函数自身越权改写；chain 里若
-    携带 answer/hit 字段，会原样留在 advisory.evidence_chain 内（当前调用方
-    evidence_chain.judge() 有字段白名单，不会产出这两个键，故无实际利用路径）。
-    本门固定当前真实保证：顶层 answer/hit 绝不被 chain 内容改动。
-    advisory 内的字段白名单加固属纵深防御建议，不在本门断言范围。
+    形状闸前置拦截后这条保证更强：chain 自带 answer/hit 直接被拒（见
+    check_contract_shape），顶层结论连被比较的机会都没有。本函数固定
+    「结论不可变」这一不变式，形状闸的具体处置在 check_contract_shape 断言。
     """
     result = {"answer": "原答案", "hit": True, "evidence": [{"value": "6"}], "coverage": 1.0}
     for label, evil in (
@@ -184,6 +182,42 @@ def check_redline():
                "chain 携带 %s 时顶层 answer/hit 必须维持原值" % label)
         _check("红线", out.get("evidence") == result["evidence"],
                "chain 携带 %s 时不得改动 evidence" % label)
+
+
+def check_contract_shape():
+    """契约形状闸：chain 自带 answer/hit 视为越权，整条丢弃并写 advisory_error。"""
+    result = {
+        "answer": "原答案", "hit": True,
+        "evidence": [{"value": "6"}], "coverage": 1.0,
+        "advisory": {"candidates": ["备选"]},
+    }
+    before = dict(result)
+    for label, evil, leaked_keys in (
+        ("answer", {"state": "accepted", "answer": "被篡改的答案"}, ("answer",)),
+        ("hit", {"state": "accepted", "hit": False}, ("hit",)),
+        ("both", {"state": "accepted", "answer": "改了", "hit": False}, ("answer", "hit")),
+    ):
+        out = attach_evidence_chain(result, evil)
+        _check("形状闸", "evidence_chain" not in (out.get("advisory") or {}),
+               "chain 携带 %s 时 advisory 不得保留 evidence_chain" % label)
+        err = str(out.get("advisory_error") or "")
+        _check("形状闸", "越权产出" in err and "evidence_chain" in err,
+               "chain 携带 %s 时必须写 advisory_error 说明丢弃原因" % label)
+        for k in leaked_keys:
+            _check("形状闸", k in err,
+                   "chain 携带 %s 时 advisory_error 应点名越权字段 %s" % (label, k))
+        _check("形状闸", (out.get("advisory") or {}).get("candidates") == ["备选"],
+               "形状闸不得破坏既有 advisory 内容")
+        _check("形状闸", result == before, "形状闸不得修改入参")
+
+    # 合法 chain 不含 answer/hit → 正常挂载，形状闸不得误杀
+    ok = {"state": "accepted", "confidence": "high", "reason": "r"}
+    out = attach_evidence_chain(result, ok)
+    _check("形状闸", (out.get("advisory") or {}).get("evidence_chain") == ok,
+           "合法 chain 应正常挂载，形状闸不得误杀")
+    _check("形状闸", not out.get("advisory_error"), "合法 chain 不得写 advisory_error")
+    _check("形状闸", (out.get("advisory") or {}).get("candidates") == ["备选"],
+           "合法 chain 挂载不得破坏既有 advisory 内容")
 
 
 def check_mount_readonly():
@@ -213,6 +247,7 @@ def main():
     check_skip_boundaries()
     check_input_tolerance()
     check_redline()
+    check_contract_shape()
     check_mount_readonly()
 
     print("=" * 74)
@@ -221,7 +256,7 @@ def main():
         for section, msg in FAILS:
             print("  - [%s] %s" % (section, msg))
         return 1
-    print("自检结果: PASS  默认关闭/三态判定/4 类边界/输入容错/红线闸/挂载只读 全通过")
+    print("自检结果: PASS  默认关闭/三态判定/4 类边界/输入容错/红线闸/契约形状闸/挂载只读 全通过")
     return 0
 
 

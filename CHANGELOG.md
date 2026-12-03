@@ -21,13 +21,29 @@
 
 **注册**：`scripts/run_all_gates.py` 的 `GATES` 加一项「证据链判定层」，紧跟模型建议层。
 
-**边界发现（记录，未改）**：`attach_evidence_chain` 的 `advisory_error` 闸比对的是挂载前后
+**边界发现（已于同日加固，见下节）**：`attach_evidence_chain` 的 `advisory_error` 闸比对的是挂载前后
 `result` 的 answer/hit，防的是挂载函数自身越权；chain 内若自带 answer/hit 会原样留在
-`advisory.evidence_chain`。当前调用方 `evidence_chain.judge()` 有字段白名单，不产出这两个键，
-故无实际利用路径。若要纵深防御，可在挂载前对 chain 做字段白名单过滤——属行为改动，留给后续单独一轮。
+`advisory.evidence_chain`。当时无实际利用路径，属纵深防御缺失，已单独一轮补上形状闸。
 
 **实测**：21 门全绿（16 快 + 4 慢 + 仓库单测），`pytest` 261 passed / 2 skipped；
 问答评测基线、CQ 基线、留出域泛化、OQuaRE 均无回归。
+
+### 纵深防御：证据链挂载层契约形状闸
+
+> 主题：补红线闸盲区。异常显式可见，正常路径零影响。
+
+**问题**：上一节记录的边界——chain 自带 `answer`/`hit` 会绕过红线闸、原样留在
+`advisory.evidence_chain` 里。当前调用方有字段白名单，这条路不可达；但一旦将来有
+适配器产出这两个键，下游误读就会把诊断文本当成答案。
+
+**改动 · `codes/model_advisory.py`**：`attach_evidence_chain` 在挂载前增加契约形状闸——
+chain 携带 `answer` / `hit` 任一字段即视为越权：不挂 `evidence_chain`，写 `advisory_error`
+点名越权字段，并更新 `LAST_ERROR`。合法 chain 逐字段行为不变。
+
+**改动 · `scripts/verify_evidence_chain.py`**：新增 `check_contract_shape()`，断言越权拦截、
+错误文案点名、既有 advisory 不被破坏、入参只读、合法 chain 不误杀；门内 PASS 文案同步。
+
+**实测**：21 门全绿（17 快 + 4 慢），`pytest` 261 passed / 2 skipped，零回归。
 
 ## [0.6.3] - 2026-11-23
 

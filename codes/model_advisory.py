@@ -380,7 +380,10 @@ def attach_evidence_chain(result, chain=None):
     4. 挂载时：浅拷贝 result 与 advisory，只写 advisory["evidence_chain"]，
        不碰 answer / hit / evidence / coverage 等任何既有字段；
     5. 运行期红线闸：若 answer 或 hit 与入参不一致 → 丢弃该字段并写
-       advisory_error（说明判定层越权，不能让它成为新真相源）。
+       advisory_error（说明判定层越权，不能让它成为新真相源）；
+    6. 契约形状闸（2026-12-03）：chain 自带 answer/hit 视为越权，整条丢弃
+       并写 advisory_error。红线闸只比对挂载前后 result 的 answer/hit，
+       防不到 chain 自带同名字段，属纵深防御。
 
     本函数不自行调用模型、不读环境变量；是否计算 chain 由调用方决定，
     这样默认路径完全不受影响。
@@ -390,6 +393,16 @@ def attach_evidence_chain(result, chain=None):
     before_answer = result.get("answer")
     before_hit = result.get("hit")
     out = dict(result)
+    # ── 契约形状闸：判定层不得产出 answer/hit（纵深防御 2026-12-03）──
+    # 红线闸比对的是挂载前后 result 的 answer/hit，防不到 chain 自带同名字段；
+    # 这类字段若被下游误读会把诊断文本当答案。字段出现即视为越权：不挂诊断、
+    # 写 advisory_error，让异常显式可见（正常路径 judge() 白名单不含这两键）。
+    leaked = [k for k in ("answer", "hit") if k in chain]
+    if leaked:
+        msg = "证据链判定层越权产出 %s，已丢弃 evidence_chain" % "、".join(leaked)
+        out["advisory_error"] = msg
+        _set_error(msg)
+        return out
     adv = out.get("advisory")
     adv = dict(adv) if isinstance(adv, dict) else {}
     adv["evidence_chain"] = chain
