@@ -234,7 +234,8 @@ def build(corpus, db, full=False, exclude=("__pycache__", ".git", "node_modules"
                                " VALUES(?,?,?,?,?)", (path, mtime, size, sha, ddate)).lastrowid
             added += 1
         for lf, lt, head, body in segment(text):
-            tok = bigrams(body)
+            # 标题入词表（head 在正文里已出现一次，这里再加一次 → 标题词项约 2 倍权重）
+            tok = bigrams((head + "\n" + body) if head else body)
             sid = c.execute("INSERT INTO segs(doc_id,path,lf,lt,heading,body,tok,chars)"
                             " VALUES(?,?,?,?,?,?,?,?)",
                             (doc_id, path, lf, lt, head, body, tok, len(body))).lastrowid
@@ -248,6 +249,12 @@ def build(corpus, db, full=False, exclude=("__pycache__", ".git", "node_modules"
             c.execute("DELETE FROM segs WHERE doc_id=?", (doc_id,))
             c.execute("DELETE FROM docs WHERE id=?", (doc_id,))
             removed += 1
+    c.commit()
+    # 词项文档频次落盘：查询期不再逐词扫 fts5vocab（N+1 变一次表查询），旧库无此表时调用方自动回退。
+    c.execute("DROP TABLE IF EXISTS term_df")
+    c.execute("CREATE TABLE term_df(term TEXT PRIMARY KEY, df INT)")
+    c.execute("CREATE VIRTUAL TABLE IF NOT EXISTS fts5vocab_row USING fts5vocab('segs_fts','row')")
+    c.execute("INSERT INTO term_df(term, df) SELECT term, doc FROM fts5vocab_row")
     c.commit()
     c.execute("INSERT INTO segs_fts(segs_fts) VALUES('optimize')")
     c.commit()

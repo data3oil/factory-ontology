@@ -62,8 +62,12 @@ def search(db, q, k=8, merge=True, merge_gap=4, merge_max_lines=40):
     c.execute("CREATE VIRTUAL TABLE IF NOT EXISTS fts5vocab_row USING fts5vocab('segs_fts','row')")
     N = c.execute("SELECT count(*) FROM segs").fetchone()[0] or 1
     idfs, dfs = {}, {}
+    has_df = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='term_df'").fetchone()
     for t in ts:
-        r = c.execute("SELECT doc FROM fts5vocab_row WHERE term=?", (t,)).fetchone()
+        if has_df:
+            r = c.execute("SELECT df FROM term_df WHERE term=?", (t,)).fetchone()
+        else:
+            r = c.execute("SELECT doc FROM fts5vocab_row WHERE term=?", (t,)).fetchone()
         df = r[0] if r else 0
         dfs[t] = df
         idfs[t] = math.log(1 + (N - df + 0.5) / (df + 0.5)) if df else 0.0

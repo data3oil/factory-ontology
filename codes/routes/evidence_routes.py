@@ -38,14 +38,44 @@ def evidence_status(kb: str = Query("default", description="证据库名")):
 def evidence_search(q: str = Query(..., description="问题"),
                     k: int = Query(8, ge=1, le=30),
                     kb: str = Query("default"),
-                    with_verdict: bool = Query(False, description="是否附带四态判定")):
-    """检索原文证据：返回 path + 行区间 + 片段，可选附带判定。"""
+                    with_verdict: bool = Query(False, description="是否附带四态判定"),
+                    mode: str = Query("lexical", description="lexical/expand/auto")):
+    """检索原文证据：返回 path + 行区间 + 片段，可选附带判定。
+
+    mode 默认 lexical，既有行为逐字不变；expand 走 O-SAG2 扩展环；
+    auto 由证据层路由按题面决定（简单题仍走词法，省判定预算）。
+    """
     db = _db_path(kb)
     if not os.path.exists(db):
         return {"ok": False, "code": "NO_INDEX", "error": "证据库未建立",
                 "hint": "python -m evidence_kb.indexer --corpus ../docs --db %s --full" % db}
-    rows = evidence_kb.search(db, q, k)
+    stats = None
+    route = None
+    chosen = (mode or "lexical").strip().lower()
+    if chosen == "auto":
+        from evidence_kb import router as ev_router
+        route = ev_router.route(q)
+        chosen = route["mode"]
+    if chosen in ("expand", "semantic"):
+        from evidence_kb import expand as ev_expand
+        bridge = None
+        if os.environ.get("EVIDENCE_ONTOLOGY_BRIDGE", "1") != "0":
+            try:
+                from evidence_kb import ontology_bridge as ev_bridge
+                bridge = ev_bridge.load()
+            except Exception:
+                bridge = None
+        res = ev_expand.search(db, q, k, ontology=bridge)
+        rows = res["hits"]
+        stats = res["stats"]
+    else:
+        rows = evidence_kb.search(db, q, k)
     out = {"ok": True, "query": q, "kb": kb, "count": len(rows), "results": rows}
+    if stats is not None:
+        out["mode"] = chosen
+        out["stats"] = stats
+    if route is not None:
+        out["route"] = route
     if with_verdict:
         out["verdict"] = evidence_kb.judge(q, rows)
     return out

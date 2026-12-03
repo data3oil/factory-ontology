@@ -1,5 +1,39 @@
 # Changelog
 
+## [Unreleased] - 2026-12-04
+
+### 检索：证据层加多跳扩展环（O-SAG2），本体做语义桥
+
+> 主题：把 SAG2 的「段落→词项→新段落」查询期扩展搬进证据层，并用本体/词典补它
+> 词法入口的两个缺口（同义改写、中文专名）。只加新文件与新端点参数，既有默认路径不变。
+
+**新增 · `codes/evidence_kb/expand.py`**
+- 第 0 轮 BM25 取候选并判分 → 从高分段激活词项（问题词排除、df 窗口、专名加成）→
+  每个词**单独**检索再按激活分交错合并 → 多轮迭代 → 末轮全池带上下文重判 → 多样性输出。
+- 参数按中文语料改：候选 40 / 种子 5 / 词 12 / 轮 2 / 判定预算 60（SAG2 英文默认 100/10/20/2/340）。
+- 判定次数硬预算、单条判定异常只降级记账（`degraded=true`）、无库返回 `no_index`。
+
+**新增 · `codes/evidence_kb/decide.py`**
+- 三档判定：覆盖率（默认，零成本）→ 本地模型（`EVIDENCE_JUDGE_URL`）→ 云端（`EVIDENCE_JUDGE_CLOUD=1`）。
+- 任一侧失败回退覆盖率档并记 `fallback_from`；`score()` 永不抛异常；可选 sqlite 判定缓存。
+
+**新增 · `codes/evidence_kb/router.py`**：按题面（多级限定/多跳词/型号编号）路由到 lexical 或 expand，预算随档下发。
+
+**新增 · `codes/evidence_kb/ontology_bridge.py`**：同义词组 + 中文实体名 → 额外扩展词；
+ASCII 词要求词边界、纯数字短串不认（修掉 2026 命中 20 导致整组材质词爆炸的误扩）。
+
+**索引 · `codes/evidence_kb/indexer.py`**：标题词进词表（标题词项约 2 倍权重）；
+建库时落盘 `term_df`，查询期不再逐词扫 fts5vocab；旧库无该表时调用方自动回退。
+
+**端点 · `codes/routes/evidence_routes.py`**：`/api/evidence/search` 加 `mode=lexical|expand|auto`，
+默认 lexical 逐字不变；expand 默认挂本体桥（`EVIDENCE_ONTOLOGY_BRIDGE=0` 可关）。
+
+**门 · `scripts/verify_evidence_expand.py`（10 项）、`scripts/verify_ontology_bridge.py`（3 项）**，
+已注册进 `run_all_gates.py`（快门 17 → 19）。
+
+**边界**：本轮没建证据级 R@k/AE@k 评测集（用户判断可能已有，另行核查）；上述收益只在构造语料上验证，
+真实召回提升待量尺。
+
 ## [Unreleased] - 2026-12-03
 
 ### 工程补齐：证据链判定层首次纳入自检门（16 门 → 17 门）

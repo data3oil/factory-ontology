@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""ontology_bridge.py — 本体/词典语义桥。
+
+把「同义词组、中文实体名、上下位类」变成扩展环可用的额外词项。
+纯标准库、只读、零模型。
+"""
+
+import json
+import os
+import re
+
+try:
+    import lexicon
+except ImportError:
+    from .. import lexicon
+
+
+ALIAS_WEIGHT = 1.2
+NT_SUBCLASS = re.compile(
+    r'<([^>]+)>\s+<http://www\.w3\.org/2000/01/rdf-schema#subClassOf>\s+<([^>]+)>')
+NT_TYPE = re.compile(
+    r'<([^>]+)>\s+<http://www\.w3\.org/1999/02/22-rdf-syntax-ns#type>\s+<([^>]+)>')
+
+
+def _local(name):
+    """取 IRI 本地名：按 # 或 / 切最后一段，去扩展名，下划线转空格，小写。"""
+    if not name:
+        return ''
+    s = str(name).strip()
+    s = re.split(r'[#/]', s)[-1]
+    s = re.sub(r'\.[A-Za-z0-9]+$', '', s)
+    s = s.replace('_', ' ')
+    return s.strip().lower()
+
+
+def _ok_term(t):
+    """长度至少 2，或含 ASCII 字母数字。"""
+    if not t:
+        return False
+    return len(t) >= 2 or bool(re.search(r'[A-Za-z0-9]', t))
+
+
+def _add_alias(alias, surface, terms):
+    surface = (surface or '').strip().lower()
+    if not surface:
+        return
+    bucket = alias.setdefault(surface, [])
+    for t in terms:
+        t = (t or '').strip().lower()
+        if not t or t == surface or t in bucket:
+            continue
+        bucket.append(t)
+
+
+def _load_alias(alias):
+    groups = 0
+    try:
+        syn = lexicon.get_synonym_groups() or {}
+    except Exception:
+        syn = {}
+    for gname, members in syn.items():
+        groups += 1
+        members = list(members or [])
+        all_terms = [gname] + members
+        _add_alias(alias, gname, all_terms)
+        for m in members:
+            _add_alias(alias, m, all_terms)
+    entities = 0
+    try:
+        cn2uri = lexicon.get_entity_cn2uri() or {}
+    except Exception:
+        cn2uri = {}
+    for cn, uri in cn2uri.items():
+        entities += 1
+        _add_alias(alias, cn, [_local(uri)])
+    return groups, entities
+
+
+def _load_nt(nt_file, parents, sources):
+    if not nt_file or not os.path.isfile(nt_file):
+        sources['nt_file'] = False
+        return
+    sources['nt_file'] = True
+    try:
+        with open(nt_file, 'r', encoding='utf-8', errors='replace') as f:
+            text = f.read()
+        for child, parent in NT_SUBCLASS.findall(text):
+            c, p = _local(child), _local(parent)
+            if c and p:
+                parents.setdefault(c, [])
+                if p not in parents[c]:
+                    parents[c].append(p)
+        for ind, cls in NT_TYPE.findall(text):
+            i, c = _local(ind), _local(cls)
+            if i and c:
+                parents.setdefault(i, [])
+                if c not in parents[i]:
+                    parents[i].append(c)
+    except Exception as e:
+        sources['error'] = '%s: %s' % (type(e).__name__, e)
+
+
+def load(nt_file=None):
+    """构建语义桥：{'alias': {...}, 'parents': {...}, 'sources': {...}}。"""
+    alias = {}
+    parents = {}
+    sources = {}
+    groups, entities = _load_alias(alias)
+    sources['alias_groups'] = groups
+    sources['entities'] = entities
+    _load_nt(nt_file, parents, sources)
+    return {'alias': alias, 'parents': parents, 'sources': sources}
+
+
+def _surface_in(low, surface):
+    """ASCII 词要求词边界；纯数字短串直接不认（避免 2026 命中 20 这种误扩）。"""
+    if not surface:
+        return False
+    if surface.isdigit():
+        return (len(surface) >= 3
+                and re.search(r'(?<!\d)' + re.escape(surface) + r'(?!\d)', low) is not None)
+    if re.search(r'[a-z0-9]', surface):
+        return re.search(r'(?<![a-z0-9])' + re.escape(surface) + r'(?![a-z0-9])', low) is not None
+    return surface in low
+
+
+def expand(text, qset, bridge, limit=8):
+    """把 text 中命中的 surface 展开成额外词项。"""
+    out = []
+    seen = set()
+    try:
+        low = (text or '').lower()
+        qs = set((q or '').strip().lower() for q in (qset or ()))
+        alias = (bridge or {}).get('alias') or {}
+        for surface, terms in alias.items():
+            if not _ok_term(surface) or surface in qs or not _surface_in(low, surface):
+                continue
+            for term in terms:
+                if not _ok_term(term) or term in qs or term == surface:
+                    continue
+                if term in seen:
+                    continue
+                seen.add(term)
+                out.append({'term': term, 'reason': 'alias', 'weight': ALIAS_WEIGHT})
+    except Exception:
+        pass
+    out.sort(key=lambda d: (-d['weight'], -len(d['term'])))
+    return out[:limit]
+
+
+def main():
+    bridge = load()
+    print(json.dumps({
+        'alias_surfaces': len(bridge['alias']),
+        'parents': len(bridge['parents']),
+        'sources': bridge['sources'],
+    }, ensure_ascii=False))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
