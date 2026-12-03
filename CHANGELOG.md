@@ -1,5 +1,34 @@
 # Changelog
 
+## [Unreleased] - 2026-12-03
+
+### 工程补齐：证据链判定层首次纳入自检门（16 门 → 17 门）
+
+> 主题：不加能力、不改判定逻辑，只把此前无人测试的诊断层纳入回归防线。
+
+**问题**：`codes/evidence_chain.py` + `model_advisory.attach_evidence_chain` 构成的证据链
+判定层默认关闭、只挂 advisory，但此前**没有任何门覆盖**——20 门 / 261 单测均测不到它。
+一次配置漂移或越权改动可以静默通过全部门。对照 Helix Foundry 的 Check 契约（判定过程
+本身可审计），这是本仓库的真实缺口。
+
+**新增 · `scripts/verify_evidence_chain.py`**：纯标准库、零依赖，逐条断言当前行为——
+- 默认态：`judge()` 返回 None，`chain=None` 时挂载层原样返回入参对象；
+- 启用态三态：`accepted/high`、`accepted/medium`、`escalated/low` 各自命中条件；
+- 不判定边界：无答案、`no_basis`、无证据、evidence 非 list、入参非 dict；
+- 输入容错：`coverage` 为数字字符串时按数值处理（固定当前行为，不判断对错）；
+- 红线：chain 无论携带 `answer`/`hit` 字段，都不得污染顶层 `answer`/`hit`/`evidence`；
+- 挂载只读：合法 chain 只加 `advisory.evidence_chain`，既有字段逐字段不变。
+
+**注册**：`scripts/run_all_gates.py` 的 `GATES` 加一项「证据链判定层」，紧跟模型建议层。
+
+**边界发现（记录，未改）**：`attach_evidence_chain` 的 `advisory_error` 闸比对的是挂载前后
+`result` 的 answer/hit，防的是挂载函数自身越权；chain 内若自带 answer/hit 会原样留在
+`advisory.evidence_chain`。当前调用方 `evidence_chain.judge()` 有字段白名单，不产出这两个键，
+故无实际利用路径。若要纵深防御，可在挂载前对 chain 做字段白名单过滤——属行为改动，留给后续单独一轮。
+
+**实测**：21 门全绿（16 快 + 4 慢 + 仓库单测），`pytest` 261 passed / 2 skipped；
+问答评测基线、CQ 基线、留出域泛化、OQuaRE 均无回归。
+
 ## [0.6.3] - 2026-11-23
 
 ### 安全与界面：补一个能读整机文件的洞，前端版式与企业基座对齐

@@ -21,6 +21,7 @@ GATES = [
     ("问答信封与未命中", ["scripts/verify_qa_envelope.py"]),
     ("实例名直查回归", ["scripts/verify_instance_name.py"]),
     ("模型建议层", ["scripts/verify_advisory.py"]),
+    ("证据链判定层", ["scripts/verify_evidence_chain.py"]),
     ("本体自演进（人在环）", ["scripts/verify_ontology_evolve.py"]),
     ("演进确认只认待确认区", ["scripts/verify_evolve_pending.py"]),
     ("本体 IRI 完整性（悬空/域值域/ASCII）", ["scripts/verify_iri_integrity.py"]),
