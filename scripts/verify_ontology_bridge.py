@@ -89,13 +89,27 @@ def b3_no_pollution():
     assert "周例会" not in terms
 
 
+def b4_hypernym():
+    from evidence_kb import ontology_bridge as ob
+    d = tempfile.mkdtemp(prefix="ev_nt_")
+    nt = os.path.join(d, "mini.nt")
+    with open(nt, "w", encoding="utf-8") as f:
+        f.write('<http://ex.com#ballvalve> <http://www.w3.org/2000/01/rdf-schema#subClassOf> '
+                '<http://ex.com#valve> .\n')
+    br = ob.load(nt_file=nt)
+    got = ob.expand("ballvalve seal face uses CF8M", set(), br)
+    terms = [x["term"] for x in got if isinstance(x, dict)]
+    assert "valve" in terms, "上下位桥没把父类词带出来：%s" % terms
+
+
 def main():
     print("=" * 66)
     print("本体语义桥验收探针")
     print("=" * 66)
     for name, fn in [("B1 同义词组展开", b1_alias),
                      ("B2 接进扩展环召回", b2_recall),
-                     ("B3 不污染扩展集", b3_no_pollution)]:
+                     ("B3 不污染扩展集", b3_no_pollution),
+                     ("B4 上下位桥", b4_hypernym)]:
         check(name, fn)
     print("-" * 66)
     if FAILS:

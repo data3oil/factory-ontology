@@ -17,6 +17,7 @@ except ImportError:
 
 
 ALIAS_WEIGHT = 1.2
+HYPERNYM_WEIGHT = 1.0
 NT_SUBCLASS = re.compile(
     r'<([^>]+)>\s+<http://www\.w3\.org/2000/01/rdf-schema#subClassOf>\s+<([^>]+)>')
 NT_TYPE = re.compile(
@@ -103,6 +104,7 @@ def _load_nt(nt_file, parents, sources):
 
 def load(nt_file=None):
     """构建语义桥：{'alias': {...}, 'parents': {...}, 'sources': {...}}。"""
+    nt_file = nt_file or os.environ.get("EVIDENCE_ONTOLOGY_NT") or None
     alias = {}
     parents = {}
     sources = {}
@@ -143,6 +145,15 @@ def expand(text, qset, bridge, limit=8):
                     continue
                 seen.add(term)
                 out.append({'term': term, 'reason': 'alias', 'weight': ALIAS_WEIGHT})
+        # 上下位桥：种子段提到子类时，用父类词再检索一次（只加一跳，不做传递闭包）
+        for child, ps in ((bridge or {}).get('parents') or {}).items():
+            if child in qs or not _surface_in(low, child):
+                continue
+            for pt in (ps or []):
+                if not _ok_term(pt) or pt in qs or pt == child or pt in seen:
+                    continue
+                seen.add(pt)
+                out.append({'term': pt, 'reason': 'hypernym', 'weight': HYPERNYM_WEIGHT})
     # best-effort: 语义桥是加料，词典结构异常时退回「不加词」而不是让检索失败
     except Exception:
         pass

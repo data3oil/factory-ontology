@@ -20,6 +20,7 @@
 **新增 · `codes/evidence_kb/router.py`**：按题面（多级限定/多跳词/型号编号）路由到 lexical 或 expand，预算随档下发。
 
 **新增 · `codes/evidence_kb/ontology_bridge.py`**：同义词组 + 中文实体名 → 额外扩展词；
+`EVIDENCE_ONTOLOGY_NT` 指定 NT 时再走一跳上下位（子类→父类，不做传递闭包）；
 ASCII 词要求词边界、纯数字短串不认（修掉 2026 命中 20 导致整组材质词爆炸的误扩）。
 
 **索引 · `codes/evidence_kb/indexer.py`**：标题词进词表（标题词项约 2 倍权重）；
