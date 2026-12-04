@@ -135,8 +135,9 @@ def _activate(pool, qs, qset, c, N, seeds, terms, ontology=None):
     """从高分段抽激活词，返回 ([(term, a)], 本体桥带出的词列表)。"""
     ranked = sorted(pool.values(), key=lambda it: -(it.get('judged') or 0.0))
     seed_items = [it for it in ranked if (it.get('judged') or 0.0) > 0][:seeds]
+    cls_map = {}
     if not seed_items:
-        return [], []
+        return [], [], {}
     max_seed = max((it.get('judged') or 0.0) for it in seed_items) or 1.0
     df_cap = max(10, N // 10)
     acc = {}
@@ -171,19 +172,50 @@ def _activate(pool, qs, qset, c, N, seeds, terms, ontology=None):
                     continue
                 a = base * float(item.get('weight') or ontology_bridge.ALIAS_WEIGHT)
                 onto_terms.append(t)
+                cls = item.get('cls')
+                if cls:
+                    cls_map[t] = list(cls)
                 if t not in acc or a > acc[t]:
                     acc[t] = a
         except Exception:
             onto_terms = []
     ordered = sorted(acc.items(), key=lambda kv: -kv[1])[:terms]
-    return ordered, onto_terms[:30]
+    return ordered, onto_terms[:30], cls_map
 
 
 def _empty_result(q, stop):
     return {'query': q, 'hits': [],
             'stats': {'candidates': 0, 'judgments': 0, 'rounds': 0,
                       'degraded': False, 'stop': stop, 'activated': [],
-                      'term_lists': 0, 'interleaved': True, 'ontology_terms': []}}
+                      'term_lists': 0, 'interleaved': True, 'ontology_terms': [],
+                      'type_filtered': 0}}
+
+
+def _ids_by_instance(c, bridge, classes, limit=40):
+    """best-effort：按类实例表面变体在正文里找段 id；实例表缺失时返回 []。"""
+    try:
+        from . import ontology_bridge
+        instances = (bridge or {}).get('instances') or {}
+        out = []
+        seen = set()
+        for cls in classes:
+            for inst in instances.get(cls) or []:
+                for v in ontology_bridge._surfaces(inst):
+                    if not v:
+                        continue
+                    rows = c.execute(
+                        "SELECT id FROM segs WHERE lower(body) LIKE ?",
+                        ("%" + v.lower() + "%",)).fetchall()
+                    for r in rows:
+                        rid = r[0]
+                        if rid not in seen:
+                            seen.add(rid)
+                            out.append(rid)
+                            if len(out) >= limit:
+                                return out
+        return out
+    except Exception:
+        return []
 
 
 def search(db, q, k=10, *, judge=None, candidates=None, seeds=None, terms=None,
@@ -199,7 +231,7 @@ def search(db, q, k=10, *, judge=None, candidates=None, seeds=None, terms=None,
 
     stats = {'candidates': 0, 'judgments': 0, 'rounds': 0, 'degraded': False,
              'stop': 'done', 'activated': [], 'term_lists': 0,
-             'interleaved': True, 'ontology_terms': []}
+             'interleaved': True, 'ontology_terms': [], 'type_filtered': 0}
     c = _connect(db)
     try:
         _ensure_vocab(c)
@@ -233,7 +265,7 @@ def search(db, q, k=10, *, judge=None, candidates=None, seeds=None, terms=None,
         for rnd in range(1, rounds + 1):
             if stats['stop'] == 'budget':
                 break
-            act, onto = _activate(pool, qs, qset, c, N, seeds, terms, ontology)
+            act, onto, cls_map = _activate(pool, qs, qset, c, N, seeds, terms, ontology)
             for t in onto:
                 if t not in stats['ontology_terms']:
                     stats['ontology_terms'].append(t)
@@ -247,6 +279,29 @@ def search(db, q, k=10, *, judge=None, candidates=None, seeds=None, terms=None,
                 ids = [x[0] for x in c.execute(
                     "SELECT rowid FROM segs_fts WHERE segs_fts MATCH ? LIMIT ?",
                     ('"%s"' % t, PER_TERM_LIMIT)).fetchall()]
+                classes = cls_map.get(t)
+                if classes:
+                    inst_ids = _ids_by_instance(c, ontology, classes)
+                    if inst_ids:
+                        seen = set(ids)
+                        for rid in inst_ids:
+                            if rid not in seen:
+                                seen.add(rid)
+                                ids.append(rid)
+                    if ontology is not None:
+                        from . import ontology_bridge
+                        kept = []
+                        for rid in ids:
+                            row = c.execute(
+                                "SELECT lower(body) FROM segs WHERE id=?",
+                                (rid,)).fetchone()
+                            body = (row[0] if row else '') or ''
+                            if any(ontology_bridge.mentions_instance(body, cls, ontology)
+                                   for cls in classes):
+                                kept.append(rid)
+                            else:
+                                stats['type_filtered'] += 1
+                        ids = kept
                 if ids:
                     lists.append((t, a, ids))
             stats['term_lists'] = len(lists)

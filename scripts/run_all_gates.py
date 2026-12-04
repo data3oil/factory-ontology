@@ -24,6 +24,7 @@ GATES = [
     ("证据链判定层", ["scripts/verify_evidence_chain.py"]),
     ("证据扩展环（O-SAG2）", ["scripts/verify_evidence_expand.py"]),
     ("本体语义桥", ["scripts/verify_ontology_bridge.py"]),
+    ("本体桥类型约束", ["scripts/verify_type_constraint.py"]),
     ("本体自演进（人在环）", ["scripts/verify_ontology_evolve.py"]),
     ("演进确认只认待确认区", ["scripts/verify_evolve_pending.py"]),
     ("本体 IRI 完整性（悬空/域值域/ASCII）", ["scripts/verify_iri_integrity.py"]),

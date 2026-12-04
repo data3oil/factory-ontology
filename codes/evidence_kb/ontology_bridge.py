@@ -78,7 +78,11 @@ def _load_alias(alias):
     return groups, entities
 
 
-def _load_nt(nt_file, parents, sources):
+def _load_nt(nt_file, parents, sources, types=None, instances=None):
+    if types is None:
+        types = {}
+    if instances is None:
+        instances = {}
     if not nt_file or not os.path.isfile(nt_file):
         sources['nt_file'] = False
         return
@@ -98,6 +102,12 @@ def _load_nt(nt_file, parents, sources):
                 parents.setdefault(i, [])
                 if c not in parents[i]:
                     parents[i].append(c)
+                types.setdefault(i, [])
+                if c not in types[i]:
+                    types[i].append(c)
+                instances.setdefault(c, [])
+                if i not in instances[c]:
+                    instances[c].append(i)
     except Exception as e:
         sources['error'] = '%s: %s' % (type(e).__name__, e)
 
@@ -107,12 +117,16 @@ def load(nt_file=None):
     nt_file = nt_file or os.environ.get("EVIDENCE_ONTOLOGY_NT") or None
     alias = {}
     parents = {}
+    types = {}
+    instances = {}
     sources = {}
     groups, entities = _load_alias(alias)
     sources['alias_groups'] = groups
     sources['entities'] = entities
-    _load_nt(nt_file, parents, sources)
-    return {'alias': alias, 'parents': parents, 'sources': sources}
+    _load_nt(nt_file, parents, sources, types, instances)
+    sources['instances'] = sum(len(v) for v in instances.values())
+    return {'alias': alias, 'parents': parents, 'types': types,
+            'instances': instances, 'sources': sources}
 
 
 def _surface_in(low, surface):
@@ -127,6 +141,33 @@ def _surface_in(low, surface):
     return surface in low
 
 
+def _surfaces(name):
+    """入参已是 _local 结果；返回去重非空表面变体：原样、空格换连字符、去所有空格。"""
+    name = (name or '').strip()
+    if not name:
+        return []
+    out = []
+    for v in (name, name.replace(' ', '-'), name.replace(' ', '')):
+        if not v or v in out:
+            continue
+        if len(v) >= 2 or re.search(r'[A-Za-z0-9]', v):
+            out.append(v)
+    return out
+
+
+def mentions_instance(text, cls, bridge):
+    """text 是否提到 cls 的任一实例（fail-open：cls 无实例时返回 True）。"""
+    insts = ((bridge or {}).get('instances') or {}).get(cls)
+    if not insts:
+        return True
+    low = (text or '').lower()
+    for ind in insts:
+        for v in _surfaces(ind):
+            if _surface_in(low, v):
+                return True
+    return False
+
+
 def expand(text, qset, bridge, limit=8):
     """把 text 中命中的 surface 展开成额外词项。"""
     out = []
@@ -135,8 +176,17 @@ def expand(text, qset, bridge, limit=8):
         low = (text or '').lower()
         qs = set((q or '').strip().lower() for q in (qset or ()))
         alias = (bridge or {}).get('alias') or {}
+
+        def hit(surface):
+            if _surface_in(low, surface):
+                return True
+            for v in _surfaces(surface):
+                if _surface_in(low, v):
+                    return True
+            return False
+
         for surface, terms in alias.items():
-            if not _ok_term(surface) or surface in qs or not _surface_in(low, surface):
+            if not _ok_term(surface) or surface in qs or not hit(surface):
                 continue
             for term in terms:
                 if not _ok_term(term) or term in qs or term == surface:
@@ -147,13 +197,14 @@ def expand(text, qset, bridge, limit=8):
                 out.append({'term': term, 'reason': 'alias', 'weight': ALIAS_WEIGHT})
         # 上下位桥：种子段提到子类时，用父类词再检索一次（只加一跳，不做传递闭包）
         for child, ps in ((bridge or {}).get('parents') or {}).items():
-            if child in qs or not _surface_in(low, child):
+            if child in qs or not hit(child):
                 continue
             for pt in (ps or []):
                 if not _ok_term(pt) or pt in qs or pt == child or pt in seen:
                     continue
                 seen.add(pt)
-                out.append({'term': pt, 'reason': 'hypernym', 'weight': HYPERNYM_WEIGHT})
+                out.append({'term': pt, 'reason': 'hypernym', 'weight': HYPERNYM_WEIGHT,
+                            'cls': ((bridge or {}).get('types') or {}).get(child) or []})
     # best-effort: 语义桥是加料，词典结构异常时退回「不加词」而不是让检索失败
     except Exception:
         pass
