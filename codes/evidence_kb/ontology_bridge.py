@@ -165,7 +165,53 @@ def mentions_instance(text, cls, bridge):
         for v in _surfaces(ind):
             if _surface_in(low, v):
                 return True
+    # 归一化兜底：正文写 V-201 / V_201 / v201 都要认本体里的「v 201」。
+    # 放在 _surfaces 之后做，只补原先没认出的写法，不放宽已认出的边界。
+    norm = _norm_ent(text)
+    if norm:
+        for ind in insts:
+            key = _norm_ent(ind)
+            if key and key in norm:
+                return True
     return False
+
+
+def _norm_ent(s):
+    """归一化：去连字符/下划线/空格，转小写。"""
+    return re.sub(r'[-_\s]', '', str(s or '')).lower()
+
+
+def entities_in(text, bridge):
+    """返回 [(实例名, [类名...]), ...]；表面变体归一化后子串匹配，最长优先，fail-open。"""
+    try:
+        instances = (bridge or {}).get('instances') or {}
+        types = (bridge or {}).get('types') or {}
+        if not instances:
+            return []
+        low = _norm_ent(text)
+        if not low:
+            return []
+        cands = []
+        for cls, insts in instances.items():
+            for ind in (insts or []):
+                key = _norm_ent(ind)
+                if key and key in low:
+                    cands.append((len(key), key, ind))
+        cands.sort(key=lambda x: -x[0])
+        out = []
+        used = set()
+        taken = []
+        for _, key, ind in cands:
+            if ind in used:
+                continue
+            if any(key in t for t in taken):
+                continue
+            used.add(ind)
+            taken.append(key)
+            out.append((ind, list(types.get(ind) or [])))
+        return out
+    except Exception:
+        return []
 
 
 def expand(text, qset, bridge, limit=8):
@@ -205,6 +251,9 @@ def expand(text, qset, bridge, limit=8):
                 seen.add(pt)
                 out.append({'term': pt, 'reason': 'hypernym', 'weight': HYPERNYM_WEIGHT,
                             'cls': ((bridge or {}).get('types') or {}).get(child) or []})
+        # 实体直连（同类实例取候选段）在 expand.py 里做：_ids_by_instance 按类取段 +
+        # mentions_instance 逐段过滤。这里不再产出「同类实例词」——实测会挤占
+        # limit 配额，把原来能召回的泛论段挤掉，type_filtered 归零（B6 红）。
     # best-effort: 语义桥是加料，词典结构异常时退回「不加词」而不是让检索失败
     except Exception:
         pass

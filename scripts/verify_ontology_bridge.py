@@ -102,6 +102,39 @@ def b4_hypernym():
     assert "valve" in terms, "上下位桥没把父类词带出来：%s" % terms
 
 
+def b5_entity_direct():
+    """实体直连：正文提到的实例要认得出，且变体写得再野也认（V-201 / V_201 / v201）。
+
+    分工：识别用 entities_in（归一化 + 最长优先）；候选段的类过滤用
+    mentions_instance（每段都调，它内部复用归一化兜底）。expand() 不产同类实例词，
+    否则会挤占 limit 配额（见 ontology_bridge.expand 末尾注释）。
+    """
+    from evidence_kb import ontology_bridge as ob
+    d = tempfile.mkdtemp(prefix="ev_nt_ent_")
+    nt = os.path.join(d, "mini_ent.nt")
+    T = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+    with open(nt, "w", encoding="utf-8") as f:
+        f.write('<http://ex.com#V201> <%s> <http://ex.com#BallValve> .\n' % T)
+        f.write('<http://ex.com#V20> <%s> <http://ex.com#BallValve> .\n' % T)
+        f.write('<http://ex.com#V202> <%s> <http://ex.com#BallValve> .\n' % T)
+        f.write('<http://ex.com#G301> <%s> <http://ex.com#GateValve> .\n' % T)
+    br = ob.load(nt_file=nt)
+    got = ob.entities_in("V-201 的密封面采用什么材质", br)
+    assert [x[0] for x in got] == ["v201"], "应只认出 v201（连字符变体）：%s" % (got,)
+    assert got[0][1] == ["ballvalve"], "v201 的类应为 ballvalve：%s" % (got,)
+    # 最长匹配：V202 与 V20 同时是实例时，只取长的
+    assert [x[0] for x in ob.entities_in("V-201 和 G-301", br)] == ["v201", "g301"], \
+        ob.entities_in("V-201 和 G-301", br)
+    # 三种写法都要认（类型过滤逐段调它）
+    for body in ("V-201 的密封面", "V_201 的密封面", "v201 的密封面"):
+        assert ob.mentions_instance(body, "ballvalve", br), "变体没认出：%s" % body
+        assert not ob.mentions_instance(body, "gatevalve", br), "异类误认：%s" % body
+    # 无 NT：不编实体，也不放宽类型过滤（cls 无实例 → 兜底 True）
+    br0 = ob.load(nt_file=None)
+    assert ob.entities_in("V-201", br0) == [], "无 NT 时必须返回空，不编实体"
+    assert ob.mentions_instance("V-201", "ballvalve", br0) is True, "无实例时应 fail-open"
+
+
 def main():
     print("=" * 66)
     print("本体语义桥验收探针")
@@ -109,7 +142,8 @@ def main():
     for name, fn in [("B1 同义词组展开", b1_alias),
                      ("B2 接进扩展环召回", b2_recall),
                      ("B3 不污染扩展集", b3_no_pollution),
-                     ("B4 上下位桥", b4_hypernym)]:
+                     ("B4 上下位桥", b4_hypernym),
+                     ("B5 实体直连（实例识别与变体）", b5_entity_direct)]:
         check(name, fn)
     print("-" * 66)
     if FAILS:
