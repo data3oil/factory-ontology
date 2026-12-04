@@ -23,6 +23,7 @@ GATES = [
     ("模型建议层", ["scripts/verify_advisory.py"]),
     ("证据链判定层", ["scripts/verify_evidence_chain.py"]),
     ("证据扩展环（O-SAG2）", ["scripts/verify_evidence_expand.py"]),
+    ("证据量尺（对外白名单语料 G1~G5）", ["scripts/verify_evidence_scale.py"]),
     ("本体语义桥", ["scripts/verify_ontology_bridge.py"]),
     ("本体桥类型约束", ["scripts/verify_type_constraint.py"]),
     ("本体自演进（人在环）", ["scripts/verify_ontology_evolve.py"]),

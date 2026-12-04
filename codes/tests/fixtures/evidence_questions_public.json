@@ -1,0 +1,33 @@
+{
+ "_说明": "对外语料（PUBLIC_DOC_ALLOW 7 篇）验收题集。与 evidence_questions.json 分开：那份对应含内部文档的旧库 data/evidence/default.db，本份只对应白名单库 data/evidence/public.db。must 为同段共现已核实的字面锚点。",
+ "corpus": ["部署.md", "新机器部署验收.md", "开源引擎运行手册.md", "交付测试报告.md", "测试方案.md", "本体与词典的关系.md", "插件框架.md"],
+ "questions": [
+  {"q": "部署时鉴权要配哪些环境变量", "must": ["FOOD_ADMIN_KEY", "FOOD_READ_KEY"]},
+  {"q": "怎么切成本地离线运行、数据不出厂", "must": ["FOOD_MODEL", "local"]},
+  {"q": "换成自己的食品数据要改哪些文件", "must": ["food_", ".csv"]},
+  {"q": "插件的生命周期分哪几个阶段", "must": ["load", "register"]},
+  {"q": "manifest.json 里有哪些必需字段", "must": ["manifest", "entry"]},
+  {"q": "插件支持哪些扩展点类型", "must": ["data_source", "template"]},
+  {"q": "本体和词典是什么关系", "must": ["并行支线"]},
+  {"q": "摘掉公共词典后 schema 推断结果会不会变", "must": ["逐字节"]},
+  {"q": "词典与本体之间确认存在哪些缺口", "must": ["G1", "G2"]},
+  {"q": "交付测试分哪几层", "must": ["L1", "L5"]},
+  {"q": "交付测试派了几个 Agent 并行", "must": ["Agent-B", "Agent-C"]},
+  {"q": "交付测试发现并修复了什么 bug", "must": ["_has_required_relations"]},
+  {"q": "溯源怎么验证能不能查得到", "must": ["B001", "RM005"]},
+  {"q": "启动 API 服务要设哪些 key", "must": ["FOOD_ADMIN_KEY", "FOOD_READ_KEY"]},
+  {"q": "建模接口要传哪些字段", "must": ["/api/ontology/build", "data_dir"]},
+  {"q": "开源算法层和闭源编排的边界是什么", "must": ["编排", "REST"]},
+  {"q": "问答命中率低怎么办", "must": ["补词典"]},
+  {"q": "不带 key 访问受保护端点会怎样", "must": ["401"]},
+  {"q": "健康检查期望返回什么", "must": ["health", "ok"]},
+  {"q": "评测基线接口怎么调、返回什么", "must": ["/api/eval/benchmark", "hits"]}
+ ],
+ "refusals": [
+  "数控机床的刀具寿命怎么计算",
+  "厂区消防喷淋压力标准是多少",
+  "供应商年度审核流程怎么走",
+  "员工差旅报销标准是多少",
+  "注塑机模温机的温控曲线怎么设"
+ ]
+}

@@ -126,6 +126,7 @@ def search(db, q, k=8, merge=True, merge_gap=4, merge_max_lines=40):
     for x in cands[:k]:
         out.append({"path": x["path"], "line_from": x["lf"], "line_to": x["lt"],
                     "heading": x["heading"], "snippet": _snippet(x["body"], ts),
+                    "text": x["body"],
                     "score": round(x["score"], 2), "doc_date": x["doc_date"]})
     return out
 
@@ -138,8 +139,15 @@ def judge(q, results, min_cov=0.45, weak_cov=0.25):
         ts = terms_of(q)
         if not ts:
             return {"state": "NOT_JUDGED", "why": "题面切不出有效词", "evidence": []}
-        best = max(results, key=lambda r: sum(1 for t in ts if t in (r.get("snippet") or "")))
-        cov = sum(1 for t in ts if t in (best.get("snippet") or "")) / len(ts)
+
+        def _hay(r):
+            # 判定依据是「被引段全文」，snippet 只是 110 字展示窗口。
+            # 只用 snippet 会让长段（p50 313 字）系统性地被判低覆盖（实测 20 题里
+            # 8 题 WEAK/NOT_FOUND 中有一半是窗口截断导致的），判定跟着失真。
+            return (r.get("text") or r.get("snippet") or "")
+
+        best = max(results, key=lambda r: sum(1 for t in ts if t in _hay(r)))
+        cov = sum(1 for t in ts if t in _hay(best)) / len(ts)
         reasons = ["最佳段词覆盖 %.2f（%s:%s）" % (cov, best["path"], best["line_from"])]
         nums = NUM_RE.findall(best.get("snippet") or "")
         by_unit = {}

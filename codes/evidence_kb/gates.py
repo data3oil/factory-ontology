@@ -18,7 +18,7 @@ import sqlite3
 import sys
 import time
 
-from .indexer import build
+from .indexer import PUBLIC_DOC_ALLOW, build
 from .retrieval import search, judge
 
 
@@ -106,9 +106,11 @@ def g4(db, questions, refusals):
     return ok
 
 
-def g5(corpus, db):
+def g5(corpus, db, only=None):
     t0 = time.time()
-    r = build(corpus, db)
+    # 🔴 only 必须透传：G5 会真重建库，不传白名单等于把「对外 7 篇」的库
+    # 悄悄灌回全部 49 篇内部文档，后续 G1/G2 与线上检索都跟着变（实测踩过）。
+    r = build(corpus, db, only=only)
     secs = time.time() - t0
     ok = secs <= 10 and r["docs"] > 0
     print("G5 运维门  %s  增量重建 %.1fs（门限 10s），库 %.2f MB"
@@ -116,7 +118,10 @@ def g5(corpus, db):
     return ok
 
 
-def main(corpus, db, questions_path=None):
+def main(corpus, db, questions_path=None, only=None):
+    # 先按白名单建库再判：G1/G2 必须看「重建后」的同一份库，否则首跑报的是
+    # 旧库的 49 篇、等 G5 重建完又是 7 篇，数字对不上（实测踩过）。
+    build(corpus, db, full=True, only=only)
     c = sqlite3.connect(db)
     r1 = g1(c)
     r2 = g2(c)
@@ -128,7 +133,7 @@ def main(corpus, db, questions_path=None):
     r3 = g3(db, corpus, qs)
     r4 = g4(db, qs, refusals)
     c.close()
-    r5 = g5(corpus, db)
+    r5 = g5(corpus, db, only)
     ok = all([r1, r2, r3, r4, r5])
     print("\n结论：%s（G1 %s / G2 %s / G3 %s / G4 %s / G5 %s）"
           % ("通过" if ok else "不通过", r1, r2, r3, r4, r5))
@@ -140,5 +145,8 @@ if __name__ == "__main__":
     ap.add_argument("--db", required=True)
     ap.add_argument("--corpus", required=True)
     ap.add_argument("--questions", default=None)
+    ap.add_argument("--all-docs", action="store_true",
+                    help="G5 重建时收全部 .md（默认只收 PUBLIC_DOC_ALLOW 对外白名单）")
     a = ap.parse_args()
-    sys.exit(main(a.corpus, a.db, a.questions))
+    only = None if a.all_docs else PUBLIC_DOC_ALLOW
+    sys.exit(main(a.corpus, a.db, a.questions, only))
