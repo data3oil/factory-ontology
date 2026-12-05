@@ -163,3 +163,6 @@ _bak_frontend_*/
 
 # 评测页自检运行产物（每次 verify.py 覆盖，不入库）
 demo/eval-page/_last_run.json
+
+# CodeAgent 工具锁（每次运行动态生成，不入库）
+.codeagent-locks/
