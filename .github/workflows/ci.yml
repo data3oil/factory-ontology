@@ -13,8 +13,8 @@ jobs:
       run:
         working-directory: codes
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
       - name: 安装依赖
@@ -70,8 +70,8 @@ jobs:
       run:
         working-directory: codes
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
       - name: 本体检查(零依赖, 阈值通过)
@@ -87,8 +87,8 @@ jobs:
     # 全部从仓库根以相对路径运行, 不写死本机路径/解释器(用 setup-python 的 python)。
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
       - name: 安装依赖
@@ -140,13 +140,13 @@ jobs:
     # 不写词典、不改注册表、不调 LLM），再跑门。任一不过即失败。
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           # verify_advisory 要拿 git e197585:codes/ask_service.py 当"批 2 真实实现"基准。
           # 浅克隆（默认 fetch-depth: 1）里没有这个提交，基准就取不到——
           # 2026-11-18 首次接入时正因此报 AttributeError。这里要全历史。
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
       - name: 安装依赖
