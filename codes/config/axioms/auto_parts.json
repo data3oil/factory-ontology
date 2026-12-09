@@ -1,0 +1,135 @@
+{
+  "version": "0.1.0",
+  "label": "auto_parts 公理集（种子生成）",
+  "kb": "auto_parts",
+  "prefix": "http://factory.example/ontology#",
+  "note": "初始由跨行业种子按角色识别生成，路径取自该库数据里真实存在的边。可以随便改，改完点保存再跑推理。",
+  "derive": {
+    "domain_range": true,
+    "type_inheritance": true
+  },
+  "inverse_of": [],
+  "chains": [
+    {
+      "id": "SEED-C03",
+      "label": "订单关联产品",
+      "definition": "由种子按 Orders → Products 的实际路径生成",
+      "path": [
+        {
+          "prop": "ordersProductId",
+          "inverse": false
+        }
+      ],
+      "implies": "ordersProduct",
+      "ask": {
+        "label": "订单产品",
+        "terms": [
+          "订单里有哪些产品",
+          "订了什么",
+          "买了什么",
+          "订单产品",
+          "包含哪些产品"
+        ]
+      },
+      "from_class": "Orders",
+      "to_class": "Products"
+    },
+    {
+      "id": "SEED-C04",
+      "label": "订单关联客户",
+      "definition": "由种子按 Orders → Customers 的实际路径生成",
+      "path": [
+        {
+          "prop": "ordersCustomerId",
+          "inverse": false
+        }
+      ],
+      "implies": "ordersCustomer",
+      "ask": {
+        "label": "订单客户",
+        "terms": [
+          "订单客户",
+          "谁下的单",
+          "哪个客户",
+          "下单的是谁"
+        ]
+      },
+      "from_class": "Orders",
+      "to_class": "Customers"
+    }
+  ],
+  "functional": [],
+  "disjoint_with": [
+    {
+      "id": "SEED-D-customer-equipment",
+      "classes": [
+        "Customers",
+        "Equipment"
+      ],
+      "label": "customer 与 equipment 不相交"
+    },
+    {
+      "id": "SEED-D-customer-product",
+      "classes": [
+        "Customers",
+        "Products"
+      ],
+      "label": "customer 与 product 不相交"
+    },
+    {
+      "id": "SEED-D-customer-sale",
+      "classes": [
+        "Customers",
+        "Orders"
+      ],
+      "label": "customer 与 sale 不相交"
+    },
+    {
+      "id": "SEED-D-equipment-product",
+      "classes": [
+        "Equipment",
+        "Products"
+      ],
+      "label": "equipment 与 product 不相交"
+    },
+    {
+      "id": "SEED-D-equipment-sale",
+      "classes": [
+        "Equipment",
+        "Orders"
+      ],
+      "label": "equipment 与 sale 不相交"
+    },
+    {
+      "id": "SEED-D-product-sale",
+      "classes": [
+        "Products",
+        "Orders"
+      ],
+      "label": "product 与 sale 不相交"
+    }
+  ],
+  "business_rules": [],
+  "seed_report": {
+    "roles": {
+      "customer": [
+        "Customers"
+      ],
+      "equipment": [
+        "Equipment"
+      ],
+      "sale": [
+        "Orders"
+      ],
+      "product": [
+        "Products"
+      ]
+    },
+    "skipped": [
+      "产品用料（product→material）：数据里找不到连通的边",
+      "产品质检记录（product→qc）：数据里找不到连通的边",
+      "质检规则：数据里没有读到合格/不合格这类取值，留空等人工填"
+    ]
+  },
+  "updated_at": "2026-12-09 08:36:14"
+}
