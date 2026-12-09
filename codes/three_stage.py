@@ -68,6 +68,7 @@ def entity_id(clues, ontology=None, text=None):
                     cls = clue.get("class") or clue.get("entity")
                     if cls and _ob.mentions_instance(text, cls, ontology):
                         ents.append((cls, [cls]))
+            # best-effort: 类级实体线索匹配失败可忽略，下方 no_candidate 兜底
             except Exception:
                 pass
     if not ents:
