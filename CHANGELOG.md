@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased] - 2026-12-09
+
+### 三体协同 · 双端契约改进（D-1 ~ D-5，逐单落盘）
+
+- D-1 三段协议编排骨架：`query_understand.decompose()` 纯规则拆子问题，新增 `codes/three_stage.py`；`FO_THREE_STAGE=0` 默认关。
+- D-2 记忆端结构化取据接口：`codes/evidence_kb/memory_api.py` + 探针 `scripts/verify_memory_api.py` 挂门（`GATES` 21 → 22）。
+- D-3 检索侧重排：`codes/evidence_kb/rerank.py` + 探针 `scripts/verify_rerank.py` 挂门（`GATES` 22 → 23）。`FO_RERANK=0` 可关，默认开；只改顺序不改 snippet/score，不产 confidence。A/B 抽样 46 题命中 34→34、逐题 0 DIFF；重排 P95 1.14ms（端到端 API 中位 328ms，占比 0.35%）。
+- D-4 原文证据可回溯：`memory_api.ask_subquestion(..., with_full=True)` 可选回填 `full_text`/`char_span`，`as_candidates()` 放进 evidence 的 `quote`；`FO_EVIDENCE_FULL=1` 默认带全文（关为默认）。探针 `scripts/verify_evidence_full.py` 挂门（`GATES` 23 → 24）。
+- 自检门数量按实测同步：全部 **28** 门（`GATES` 24 + `SLOW_GATES` 4），`--fast` **24** 门。新增门只加不改旧门断言。
+
 ## [Unreleased] - 2026-12-05
 
 ### 文档：补安全策略，README 更正自检门数量

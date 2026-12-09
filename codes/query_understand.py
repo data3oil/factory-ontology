@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """工厂本体问答 - 查询理解层。纯标准库。"""
 
+import os
+
 try:
     import ontology_qa_v3 as qa
 except Exception:
@@ -16,6 +18,77 @@ _ENTITY_WORDS = ("产品", "设备", "客户", "批次", "原料", "订单",
                  # 测线/炮点 是工厂本体明确支持的实体类; 项目/船/图书/质检 由 data profiling 登记。
                  "测线", "炮点", "项目", "船", "图书", "质检")
 _ANAPHORA = ("它", "该", "这个", "上述", "此", "其")
+
+# 三段协议（D-1）：只拆问，不调模型。短写归一到已识别实体类，避免"哪批料"漏掉实体。
+_ENTITY_ALIAS = {"批": "批次", "料": "原料"}
+_MAX_SUBQ_DEFAULT = 4
+
+
+def _env_int(name, default):
+    try:
+        v = int(os.environ.get(name, str(default)))
+        return v if v > 0 else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _constraint(q):
+    """取题面里第一个数据约束词；没有则用枚举约束兜底。"""
+    for w in _DATA:
+        if w in q:
+            return w
+    return "有哪些"
+
+
+def decompose(question, ctx=None, D=None):
+    """把问题拆成原子子问题列表，每条只钉一个识别性约束。纯规则、不调 LLM。
+
+    - 单约束题原样返回 1 条；
+    - 多实体题（"哪批料用了哪个供应商"）按实体拆成多条；
+    - 上限 FO_MAX_SUBQ（默认 4），截断时 partial=True，绝不无限追问。
+    ctx 可带 D/dict/entity_cn2en，便于从 api_server 的 ctx 直接透传。
+    """
+    q = question if isinstance(question, str) else ""
+    if not q.strip():
+        return []
+    if D is None and isinstance(ctx, dict):
+        D = ctx.get("D") or ctx.get("dict") or None
+    cap = _env_int("FO_MAX_SUBQ", _MAX_SUBQ_DEFAULT)
+    try:
+        found = _entities(q, D)
+    except Exception:
+        found = []
+    cand = []
+    for e in found:
+        s = str((e or {}).get("mention") or "")
+        if s:
+            cand.append((len(s), s, str((e or {}).get("class") or "") or None))
+    for short, full in _ENTITY_ALIAS.items():
+        if short in q and full not in q:
+            cand.append((len(short), short, None))
+    cand.sort(key=lambda x: -x[0])  # 长词优先，"批次"压住"批"
+    picked, seen = [], set()
+    for _, s, cls in cand:
+        canon = _ENTITY_ALIAS.get(s, s)
+        if canon in seen:
+            continue
+        seen.add(canon)
+        picked.append({"surface": s, "entity": canon, "class": cls})
+    constraint = _constraint(q)
+    if len(picked) <= 1:
+        return [{"question": q, "constraint": constraint,
+                 "entity": picked[0]["entity"] if picked else None,
+                 "entities": picked, "partial": False}]
+    out = []
+    for item in picked[:cap]:
+        sub = ("%s%s" % (item["surface"], constraint)) if constraint else item["surface"]
+        out.append({"question": sub, "constraint": constraint,
+                    "entity": item["entity"], "entities": [item],
+                    "partial": False})
+    if len(picked) > cap:
+        for item in out:
+            item["partial"] = True  # 预算耗尽，明确标记部分结果
+    return out
 
 # 含单字代词("此"/"其")的常见连词/多字词。若直接对单字做指代替换, 会把它们拆坏
 # (如 "因此"->"因<实体>"、 "其中"->"<实体>中")。替换前用占位符保护, 替换后还原。
@@ -145,4 +218,16 @@ if __name__ == "__main__":
     assert "P005" in r["resolved"], r
     # 无指代时原样
     assert understand("库存多少", {}, ctx={"entity": "P005"})["resolved"] == "库存多少"
+    # 三段协议：单约束题 1 条、多实体题 >=2 条
+    r = decompose("产品类型有哪些", {})
+    assert len(r) == 1 and r[0]["question"] == "产品类型有哪些" and not r[0]["partial"], r
+    r = decompose("哪批料用了哪个供应商", {})
+    assert len(r) >= 2 and all(x.get("entity") for x in r), r
+    # 预算硬闸：超上限截断并标记 partial
+    os.environ["FO_MAX_SUBQ"] = "2"
+    try:
+        r = decompose("产品设备客户批次原料供应商各有哪些", {})
+        assert len(r) <= 2 and any(x["partial"] for x in r), r
+    finally:
+        os.environ.pop("FO_MAX_SUBQ", None)
     print("ok")

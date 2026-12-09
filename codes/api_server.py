@@ -1933,6 +1933,11 @@ def _axiom_cand(q, kb, schema=None):
             "engines": ["axiom"]}
 
 
+def _three_stage_enabled():
+    """三段协议灰度开关：默认关，线上行为不因本次改造漂移。"""
+    return os.environ.get('FO_THREE_STAGE', '0') == '1'
+
+
 def _ask_impl(req: AskReq):
     """问答引擎实现(供 ask 端点包装审计后调用)。"""
     ctx = _get_kb_ctx(req.kb)
@@ -2096,6 +2101,35 @@ def _ask_impl(req: AskReq):
                     return payload
     except Exception:
         logger.warning("逻辑桥异常, 跳过", exc_info=True)
+    # 3.0 三段协议（D-5）：默认关；确定性命中/跨域拒答时不介入。
+    #     只补检索类候选，rule/logical/axiom 的答案与返回契约字段一律不动。
+    _ts_contributed = False
+    try:
+        if (_three_stage_enabled() and rel.get('intent') == 'data_query'
+                and not candidates and not rel.get('is_cross_domain')):
+            import three_stage as _ts
+            from evidence_kb import memory_api as _ma, rerank as _rr
+            _db_path, _ts_schema = _ma._db_of(ctx['kb'])
+            _onto = None
+            if os.environ.get('EVIDENCE_ONTOLOGY_BRIDGE', '1') != '0':
+                try:
+                    from evidence_kb import ontology_bridge as _ob
+                    _onto = _ob.load(os.environ.get('EVIDENCE_ONTOLOGY_NT')
+                                     or ctx.get('nt_file'))
+                except Exception:
+                    _onto = None
+            _ts_res = _ts.run(q, D, req.context or None, ontology=_onto, kb=_db_path,
+                              with_full=_ma.want_full())
+            if not _ts_res.get('skipped') and _ts_res.get('hits'):
+                _ranked = _rr.rerank(_ts_res['hits'], q, k=5)
+                _ts_cands = _ma.as_candidates({
+                    'hits': _ranked, 'schema': _ts_schema,
+                    'entity': (_ts_res.get('entity_id') or {}).get('entity')})
+                if _ts_cands:
+                    candidates.extend(_ts_cands)
+                    _ts_contributed = True
+    except Exception:
+        logger.warning("三段协议异常, 跳过", exc_info=True)
     # 3. GraphRAG(LLM 基于图子图作答)
     gans, gctx = gr.answer_graph(q, FOOD_NT, depth=2, max_nodes=40, lexicon=D)
     # P1: 图引擎命中(种子/子图有据)但 LLM 生成空串时, 不得当成"有据命中"(no_basis=False +
@@ -2217,7 +2251,9 @@ def _ask_impl(req: AskReq):
                       "engines": [c.get("source") for c in candidates if c.get("source")],
                       "structured": None, "no_basis": not _first.get("evidence"),
                       "confidence": "low", "kb": ctx["kb"]}
-        if _fused.get("mode") != "hybrid":
+        # 三段协议供的 hybrid 候选是可读证据片段（不是"找到相关实体"占位），
+        # 允许在它胜出时直接返回；原有 hybrid 占位仍按老逻辑喂兜底，行为不变。
+        if _fused.get("mode") != "hybrid" or _ts_contributed:
             if _fused.get("mode") == "graphrag" and _graph_context:
                 _fused["context"] = _graph_context  # 恢复原 graphrag 的 context 字段
             return _fused
