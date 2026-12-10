@@ -46,9 +46,11 @@ def _db():
     return db
 
 
-def _first_body(db, path):
+def _body_at(db, path, lf):
+    """按命中段（path + line_from）取 body，不能拿首段当期望值。"""
     c = sqlite3.connect(db)
-    rows = c.execute('SELECT body FROM segs WHERE path=? ORDER BY lf LIMIT 1', (path,)).fetchone()
+    rows = c.execute('SELECT body FROM segs WHERE path=? AND lf=? LIMIT 1',
+                     (path, lf)).fetchone()
     c.close()
     return rows[0] if rows else ''
 
@@ -69,7 +71,8 @@ def f1_default_off():
         out2 = memory_api.ask_subquestion(Q, ENTITY, db, with_full=True)
         assert out2['hits'], out2
         h = out2['hits'][0]
-        assert h['full_text'] == _first_body(db, h['path']), (h['full_text'], _first_body(db, h['path']))
+        expected = _body_at(db, h['path'], h['line_from'])
+        assert h['full_text'] == expected, (h['full_text'], expected)
         assert h['char_span'] == [h['line_from'], h['line_to']], h
     finally:
         _env('FO_EVIDENCE_FULL', old)

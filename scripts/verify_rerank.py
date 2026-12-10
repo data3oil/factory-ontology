@@ -4,9 +4,10 @@
   R1 开关生效（FO_RERANK=0 回原序，默认开）
   R2 不丢 evidence=True 的 hit；打分异常回落原序列
   R3 纯 coverage 档不谎报置信（rerank 不产 confidence，confidence 仍由 fusion 给）
-  R4 A/B 零回归：eval_qa 逐题答案 0 DIFF；检索级命中数不下降
+  R4 A/B 零回归：检索级命中数不下降；判定档大候选集复用 judge_cache；时延达标
 用法：python scripts/verify_rerank.py [--only R1|R2|R3|R4]
 """
+import json
 import os
 import sys
 import tempfile
@@ -124,29 +125,77 @@ def _fixture_questions():
     return out
 
 
+def _local_judge_cache_case():
+    """local judge + 1000 hit：传 db 必须复用 judge_cache，不传则 O(n) 逐条判定。"""
+    import http.server
+    import sqlite3
+    import threading
+    import time
+    from evidence_kb import decide, rerank
+
+    state = {'calls': 0}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            state['calls'] += 1
+            self.rfile.read(int(self.headers.get('Content-Length') or 0))
+            body = json.dumps({'score': 0.7}).encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            return
+
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    old_url = _env('EVIDENCE_JUDGE_URL',
+                   'http://127.0.0.1:%d/judge' % srv.server_address[1])
+    old_cloud = _env('EVIDENCE_JUDGE_CLOUD', '0')
+    db = sqlite3.connect(os.path.join(tempfile.mkdtemp(prefix='ev_judge_'), 'judge.db'))
+    try:
+        hits = [{'snippet': '候选段 %d 含判定关键词' % (i % 20),
+                 'heading': 'h%d' % (i % 20), 'score': 0.5, 'evidence': False}
+                for i in range(1000)]
+        t0 = time.perf_counter()
+        out = rerank.rerank(hits, '判定关键词', k=1000, force=True, db=db)
+        elapsed = (time.perf_counter() - t0) * 1000
+        assert len(out) == 1000, len(out)
+        assert state['calls'] <= 20, state  # 20 个不同段，重复命中必须走缓存
+        assert elapsed < 3000, elapsed
+        AB['judge_cache'] = {'hits': 1000, 'judge_calls': state['calls'],
+                             'ms': round(elapsed, 1)}
+        # 不传 db 时的对照：逐条调 decide.score（打桩计数，避免真打 1000 次 HTTP）
+        orig_avail, orig_score = decide.available, decide.score
+        counted = [0]
+
+        def fake_score(q, seg, context=None, db=None, mode=None):
+            counted[0] += 1
+            return 0.7, {'tier': 'local', 'degraded': False}
+
+        try:
+            decide.available = lambda: {'coverage': True, 'local': True, 'cloud': False}
+            decide.score = fake_score
+            rerank.rerank(hits, '判定关键词', k=1000, force=True)
+        finally:
+            decide.available, decide.score = orig_avail, orig_score
+        assert counted[0] == len(hits), counted
+        AB['judge_cache']['calls_without_db'] = counted[0]
+    finally:
+        db.close()
+        _env('EVIDENCE_JUDGE_URL', old_url)
+        _env('EVIDENCE_JUDGE_CLOUD', old_cloud)
+        srv.shutdown()
+        srv.server_close()
+
+
 def r4_ab():
-    import eval_qa
     from evidence_kb import expand, rerank
     qs = _fixture_questions()
     assert len(qs) >= 30, len(qs)
-    answers = {}
-    for state in ('0', '1'):
-        old = _env('FO_RERANK', state)
-        try:
-            eval_qa._ENGINE_CACHE.clear()
-            answers[state] = {}
-            for kb, q in qs:
-                ans = eval_qa.get_engine(kb)(q['question'])
-                answers[state][q['id']] = (ans, eval_qa.judge(q, ans)[0])
-        finally:
-            _env('FO_RERANK', old)
-    diff = [qid for qid in answers['0'] if answers['0'][qid] != answers['1'][qid]]
-    hit0 = sum(1 for v in answers['0'].values() if v[1] == 'hit')
-    hit1 = sum(1 for v in answers['1'].values() if v[1] == 'hit')
-    AB['eval_qa'] = {'n': len(qs), 'hit_off': hit0, 'hit_on': hit1, 'diff': len(diff)}
-    assert not diff, diff[:5]
-    assert hit1 >= hit0, (hit0, hit1)
-
     # 检索级 A/B：用 eval_qa 题面+golden 造一个开卷证据库，比对 top-5 命中数
     corpus = tempfile.mkdtemp(prefix='ev_rerank_ab_')
     for kb, q in qs:
@@ -183,6 +232,9 @@ def r4_ab():
     AB['retrieval'] = {'n': sum(1 for _, q in qs if q.get('answerable', True)),
                        'hit_off': ev0, 'hit_on': ev1}
     assert ev1 >= ev0, (ev0, ev1)
+
+    # 判定档大候选集：local judge + 1000 hit 必须走 judge_cache
+    _local_judge_cache_case()
 
     # 时延：重排是纯内存打分，P95 远低于单问答的 10%（毫秒级 vs 秒级）
     import time

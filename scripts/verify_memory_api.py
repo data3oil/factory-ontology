@@ -31,6 +31,7 @@ def check(name, fn):
 
 Q = "V-201 球阀的阀体材质是什么"
 ENTITY = "V-201"
+NS = "http://example.test/f#"
 
 
 def _db():
@@ -51,7 +52,8 @@ def _db():
 
 def m1():
     from evidence_kb import memory_api
-    out = memory_api.ask_subquestion(Q, ENTITY, _db())
+    kb = {"db": _db(), "schema": {"namespace": NS, "class": "EvidenceSegment"}}
+    out = memory_api.ask_subquestion(Q, ENTITY, kb)
     assert isinstance(out, dict), out
     assert out["question"] == Q and out["entity"] == ENTITY, out
     hits = out["hits"]
@@ -59,6 +61,9 @@ def m1():
     need = {"path", "line_from", "line_to", "heading", "snippet", "score",
             "evidence", "iri", "class"}
     assert all(need <= set(h) for h in hits), hits
+    # 断值不断键：schema 给了命名空间就必须补出带前缀的 iri 与非空 class
+    assert all(isinstance(h["iri"], str) and h["iri"].startswith(NS) for h in hits), hits
+    assert all(h["class"] for h in hits), hits
     assert isinstance(hits[0]["evidence"], bool), hits[0]
     assert out["stats"].get("route") in ("lexical", "expand", "semantic"), out
 

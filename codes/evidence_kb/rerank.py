@@ -52,7 +52,7 @@ def position_factor(question, hit):
     return 0.5 * (sum(found) / len(found)) + 0.5 * density
 
 
-def tier_factor(question, hit):
+def tier_factor(question, hit, db=None):
     """local/cloud 档 > coverage 档；失败降级不加分。
 
     只有覆盖率档可用时，decide.score 的结果恒为 _cov_meta()（tier=coverage,
@@ -63,7 +63,8 @@ def tier_factor(question, hit):
         av = decide.available()
         if av.get('coverage') and not av.get('local') and not av.get('cloud'):
             return 0.5
-        _, meta = decide.score(question, _seg_of(hit))
+        # db 透传给 judge_cache：判定档启用时复用缓存，避免每条 hit 一次外部 HTTP
+        _, meta = decide.score(question, _seg_of(hit), db=db)
     except Exception:
         return 0.0
     meta = meta or {}
@@ -77,16 +78,17 @@ def tier_factor(question, hit):
     return 0.0
 
 
-def score_hit(hit, question):
+def score_hit(hit, question, db=None):
     return (RERANK_W['coverage'] * coverage_factor(question, hit)
             + RERANK_W['position'] * position_factor(question, hit)
-            + RERANK_W['tier'] * tier_factor(question, hit))
+            + RERANK_W['tier'] * tier_factor(question, hit, db=db))
 
 
-def rerank(hits, question, k=5, *, force=None):
+def rerank(hits, question, k=5, *, force=None, db=None):
     """返回重排后的新列表；元素为原 hit 的浅拷贝，snippet/score 原值不动。
 
     evidence=True 的 hit 始终排在 evidence=False 之前（硬分箱，不丢证据）。
+    db 为可选 sqlite3 连接，透传 decide.score 复用 judge_cache（判定档避免逐条 HTTP）。
     """
     hits = list(hits or [])
     if not hits:
@@ -97,7 +99,7 @@ def rerank(hits, question, k=5, *, force=None):
     if not on:
         return fallback
     try:
-        keyed = [(score_hit(h, question), i, h) for i, h in enumerate(hits)]
+        keyed = [(score_hit(h, question, db=db), i, h) for i, h in enumerate(hits)]
         # 先按证据真假分箱，再按重排分、原序稳定排序
         keyed.sort(key=lambda x: (0 if x[2].get('evidence') else 1, -x[0], x[1]))
         out = [dict(h) for _, _, h in keyed[:k]]

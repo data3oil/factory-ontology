@@ -24,6 +24,7 @@ GATES = [
     ("证据链判定层", ["scripts/verify_evidence_chain.py"]),
     ("证据扩展环（O-SAG2）", ["scripts/verify_evidence_expand.py"]),
     ("记忆端结构化取据接口", ["scripts/verify_memory_api.py"]),
+    ("三段候选进 fusion（空转门）", ["scripts/verify_three_stage_wiring.py"]),
     ("检索侧重排（A/B 零回归）", ["scripts/verify_rerank.py"]),
     ("原文证据可回溯（full_text/quote）", ["scripts/verify_evidence_full.py"]),
     ("证据量尺（对外白名单语料 G1~G5）", ["scripts/verify_evidence_scale.py"]),

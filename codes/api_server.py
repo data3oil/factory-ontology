@@ -2039,9 +2039,9 @@ def _ask_impl(req: AskReq):
                 return fusion.fuse(q, [_axc], cross_domain=False, kb=ctx["kb"], schema=_schema)
             except Exception as e:
                 logger.warning(f"fusion 收口异常(axiom), 回落原 payload: {e}")
-                return {"ok": True, "mode": "axiom", "answer": _ax.get("answer"),
-                        "evidence": _ax.get("evidence") or [], "engines": ["axiom"],
-                        "structured": _ax.get("structured"), "no_basis": False,
+                return {"ok": True, "mode": "axiom", "answer": _axc.get("answer"),
+                        "evidence": _axc.get("evidence") or [], "engines": ["axiom"],
+                        "structured": _axc.get("structured"), "no_basis": False,
                         "confidence": "high", "kb": ctx["kb"]}
     #     (计数/列表/极值/范围/统计), 且其中引用的实体概念不在该 kb 本体任何实体类/词典
     #     (kb_vocab: entity/type/status/zone/attr/numeric_fields), 则禁止逻辑桥/图检索/混合/
@@ -2121,7 +2121,19 @@ def _ask_impl(req: AskReq):
             _ts_res = _ts.run(q, D, req.context or None, ontology=_onto, kb=_db_path,
                               with_full=_ma.want_full())
             if not _ts_res.get('skipped') and _ts_res.get('hits'):
-                _ranked = _rr.rerank(_ts_res['hits'], q, k=5)
+                # 判定档 rerank 复用 judge_cache：开连接传给 decide.score，避免逐条 HTTP
+                import sqlite3 as _sqlite3
+                _cache_db = None
+                try:
+                    _cache_db = _sqlite3.connect(_db_path)
+                except Exception as _ce:
+                    note_swallow('three_stage_judge_cache', _ce)
+                    _cache_db = None
+                try:
+                    _ranked = _rr.rerank(_ts_res['hits'], q, k=5, db=_cache_db)
+                finally:
+                    if _cache_db is not None:
+                        _cache_db.close()
                 _ts_cands = _ma.as_candidates({
                     'hits': _ranked, 'schema': _ts_schema,
                     'entity': (_ts_res.get('entity_id') or {}).get('entity')})

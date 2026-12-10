@@ -81,7 +81,9 @@ def decompose(question, ctx=None, D=None):
                  "entities": picked, "partial": False}]
     out = []
     for item in picked[:cap]:
-        sub = ("%s%s" % (item["surface"], constraint)) if constraint else item["surface"]
+        # 保留原问题（含"用了哪个供应商"这类关系约束）；surface 只是题面短写，
+        # 拼成"批有哪些/料有哪些"会丢关系且绕过归一后的实体名。
+        sub = q
         out.append({"question": sub, "constraint": constraint,
                     "entity": item["entity"], "entities": [item],
                     "partial": False})
@@ -223,6 +225,10 @@ if __name__ == "__main__":
     assert len(r) == 1 and r[0]["question"] == "产品类型有哪些" and not r[0]["partial"], r
     r = decompose("哪批料用了哪个供应商", {})
     assert len(r) >= 2 and all(x.get("entity") for x in r), r
+    # 子问题文本必须是原问（保留关系），不得是归一前的 surface 短写
+    assert all(x["question"] == "哪批料用了哪个供应商" for x in r), r
+    assert {"批次", "原料"} <= {x["entity"] for x in r}, r
+    assert "批" not in {x["entity"] for x in r} and "料" not in {x["entity"] for x in r}, r
     # 预算硬闸：超上限截断并标记 partial
     os.environ["FO_MAX_SUBQ"] = "2"
     try:

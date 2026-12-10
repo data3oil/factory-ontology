@@ -46,7 +46,8 @@ def grounding(question, D=None, ctx=None):
 def entity_id(clues, ontology=None, text=None):
     """第二段：复用 ontology_bridge.entities_in()/mentions_instance() 收窄到唯一实体。
 
-    候选为 0 时返回空实体并 skip=True，明确跳过第三段；多候选时优先取线索点名者。
+    候选为 0 时返回空实体并 skip=True，明确跳过第三段；多候选时只认线索真正点名的
+    实例表面，判不出来则 skip=True/reason=ambiguous，绝不静默取第一个。
     """
     clues = clues if isinstance(clues, dict) else {}
     if not text:
@@ -77,13 +78,32 @@ def entity_id(clues, ontology=None, text=None):
     if len(ents) == 1:
         return {"entity": ents[0][0], "classes": list(ents[0][1] or []),
                 "candidates": ents, "skip": False, "reason": "unique"}
-    named = {str(c.get("entity") or "") for c in (clues.get("clues") or [])}
-    for name, classes in ents:
-        if name in named:
-            return {"entity": name, "classes": list(classes or []),
-                    "candidates": ents, "skip": False, "reason": "narrowed_by_clue"}
-    return {"entity": ents[0][0], "classes": list(ents[0][1] or []),
-            "candidates": ents, "skip": False, "reason": "first_candidate"}
+    # named 只收题面里真实出现的实例表面：静态类级词（如"库存"）不算点名。
+    named = set()
+    if _ob is not None:
+        for clue in (clues.get("clues") or []):
+            surface = str(clue.get("entity") or "").strip()
+            if not surface:
+                continue
+            try:
+                for name, _ in _ob.entities_in(surface, ontology):
+                    named.add(name)
+                for name, _ in ents:
+                    if any(v.lower() == surface.lower()
+                           or surface.lower() in v.lower()
+                           for v in _ob._surfaces(name)):
+                        named.add(name)
+            # best-effort: 线索表面不是实例名时忽略，交给下方歧义判定
+            except Exception:
+                pass
+    matched = [name for name, _ in ents if name in named]
+    if len(matched) == 1:
+        for name, classes in ents:
+            if name == matched[0]:
+                return {"entity": name, "classes": list(classes or []),
+                        "candidates": ents, "skip": False, "reason": "narrowed_by_clue"}
+    return {"entity": None, "classes": [], "candidates": ents,
+            "skip": True, "reason": "ambiguous"}
 
 
 def _sq_text(sq):
@@ -96,6 +116,8 @@ def answer_seek(subquestions, entity, *, seek=None, budget=None, kb=None, with_f
     """第三段：逐条子问题回调记忆端（D-2 提供），攒够证据返回候选 list。
 
     seek 可注入（便于探针/隔离）；未注入时惰性 import memory_api.ask_subquestion。
+    注入的 seek 默认签名为 (sq, entity, kb)；显式传 with_full 时需接受第 4 个
+    with_full 关键字参数，全失败时 stats.stop='error'。
     """
     subquestions = list(subquestions or [])
     if not subquestions:
@@ -122,8 +144,9 @@ def answer_seek(subquestions, entity, *, seek=None, budget=None, kb=None, with_f
         except Exception as exc:  # 单条失败不影响其余子问题
             stats.append({"subquestion": _sq_text(sq), "stop": "error",
                           "error": repr(exc)})
+    ok = any(d.get("stop") != "error" for d in stats)
     return {"hits": hits, "stats": {"subquestions": len(stats), "detail": stats,
-                                    "stop": "done" if stats else "error"},
+                                    "stop": "done" if ok else "error"},
             "skipped": not hits}
 
 
@@ -134,14 +157,19 @@ def run(question, D=None, ctx=None, ontology=None, seek=None, kb=None, with_full
     g = grounding(question, D, ctx)
     subqs = _qu.decompose(question, ctx, D)
     ei = entity_id(g, ontology=ontology)
-    base = {"grounding": g, "entity_id": ei, "subquestions": subqs}
+    base = {"grounding": g, "entity_id": ei, "subquestions": subqs,
+            "stats": {"subquestions": 0, "detail": [], "stop": "skipped"}}
     if ei.get("skip"):
         out = dict(base)
-        out.update({"skipped": True, "reason": "no_entity", "hits": []})
+        reason = ei.get("reason") or "no_entity"
+        out.update({"skipped": True,
+                    "reason": "no_entity" if reason == "no_candidate" else reason,
+                    "hits": []})
         return out
     ans = answer_seek(subqs, ei["entity"], seek=seek, kb=kb, with_full=with_full)
     out = dict(base)
-    out.update({"skipped": ans.get("skipped", False), "reason": "answered",
+    out.update({"skipped": ans.get("skipped", False),
+                "reason": "answered" if ans["hits"] else "no_hits",
                 "hits": ans["hits"], "stats": ans["stats"]})
     return out
 

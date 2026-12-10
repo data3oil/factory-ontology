@@ -20,8 +20,21 @@ def want_full(with_full=False):
     return bool(with_full) or os.environ.get('FO_EVIDENCE_FULL', '0') == '1'
 
 
-def _db_of(kb):
-    """kb 可为库名、db 路径，或 {'db','schema'} 字典。fail-open：落不合法名回 default。"""
+def _db_home():
+    home = os.environ.get('EVIDENCE_KB_HOME')
+    if not home:
+        home = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), 'data', 'evidence')
+    return home
+
+
+def _db_candidates(kb):
+    """kb → (实际库路径, schema, 回退来源)。
+
+    kb 可为库名、db 路径，或 {'db','schema'} 字典。按库名查找时若 <kb>.db 不存在，
+    回退 default.db → public.db，并返回 fallback_from 供 stats 明示；显式路径不回退，
+    保持无索引 fail-open 语义。
+    """
     schema = None
     if isinstance(kb, dict):
         schema = kb.get('schema')
@@ -32,20 +45,35 @@ def _db_of(kb):
         looks_path = bool(raw) and (os.sep in raw or '/' in raw or raw.lower().endswith('.db'))
         p = raw if looks_path else ''
         name = raw if raw and not looks_path else 'default'
+    fallback_from = None
     if not p:
-        home = os.environ.get('EVIDENCE_KB_HOME')
-        if not home:
-            home = os.path.join(os.path.dirname(os.path.dirname(
-                os.path.abspath(__file__))), 'data', 'evidence')
+        home = _db_home()
         if not all(ch.isalnum() or ch in '-_' for ch in name):
             name = 'default'
         p = os.path.join(home, name + '.db')
-    return p, schema
+        if not os.path.exists(p):
+            for fb in ('default.db', 'public.db'):
+                fp = os.path.join(home, fb)
+                if os.path.exists(fp):
+                    fallback_from = os.path.basename(p)
+                    p = fp
+                    break
+    return p, schema, fallback_from
 
 
-def _empty(subq, entity, stop):
-    return {'question': subq, 'entity': entity, 'hits': [], 'stats': {
-        'candidates': 0, 'judgments': 0, 'stop': stop, 'mode': 'none'}}
+def _db_of(kb):
+    """兼容旧调用：只返回 (实际库路径, schema)；回退来源见 _db_candidates。"""
+    db, schema, _ = _db_candidates(kb)
+    return db, schema
+
+
+def _empty(subq, entity, stop, db=None, fallback_from=None):
+    stats = {'candidates': 0, 'judgments': 0, 'stop': stop, 'mode': 'none'}
+    if db:
+        stats['db'] = os.path.basename(db)
+    if fallback_from:
+        stats['fallback_from'] = fallback_from
+    return {'question': subq, 'entity': entity, 'hits': [], 'stats': stats}
 
 
 def _full_text(db, hit):
@@ -66,9 +94,12 @@ def _full_text(db, hit):
 def _ev_of(hits, schema=None, entity=None, source=HYBRID_SOURCE):
     """iri/class 复用 evidence_norm.normalize_evidence 口径，不新造。"""
     raw = []
+    ns = schema.get('namespace') if isinstance(schema, dict) else None
+    cls = (schema.get('class') or 'EvidenceSegment') if ns else None
     for h in (hits or []):
         raw.append({
             'entity': entity or h.get('heading') or h.get('path'),
+            'class': h.get('class') or cls,
             'attr': 'segment',
             'value': h.get('snippet') or '',
             'source': source,
@@ -90,9 +121,9 @@ def ask_subquestion(subq, entity, kb, budget=None, with_full=False):
     if not entity:
         return _empty(q, entity, 'no_entity')
     with_full = want_full(with_full)
-    db, schema = _db_of(kb)
+    db, schema, fallback_from = _db_candidates(kb)
     if not db or not os.path.exists(db):
-        return _empty(q, entity, 'no_index')
+        return _empty(q, entity, 'no_index', db=db, fallback_from=fallback_from)
     try:
         route = router.route(q)
         mode = route.get('mode') or 'lexical'
@@ -114,7 +145,7 @@ def ask_subquestion(subq, entity, kb, budget=None, with_full=False):
         else:
             return _empty(q, entity, 'structured_skip')
     except Exception as exc:  # 检索层异常同样 fail-open，不往上抛
-        out = _empty(q, entity, 'search_error')
+        out = _empty(q, entity, 'search_error', db=db, fallback_from=fallback_from)
         out['stats']['error'] = repr(exc)[:120]
         return out
 
@@ -134,6 +165,9 @@ def ask_subquestion(subq, entity, kb, budget=None, with_full=False):
         h['class'] = e.get('class')
     stats['route'] = mode
     stats['kb'] = db
+    stats['db'] = os.path.basename(db)
+    if fallback_from:
+        stats['fallback_from'] = fallback_from
     return {'question': q, 'entity': entity, 'hits': hits, 'stats': stats,
             'schema': schema}
 
@@ -150,7 +184,15 @@ def as_candidates(result, top_k=None):
     for e, h in zip(ev, hits):
         if h.get('full_text'):
             e['quote'] = h['full_text']  # fusion._coverage() 已认 quote
-    answer = '\n'.join(str(h.get('snippet') or '') for h in hits[:3] if h.get('snippet'))
+    # snippet 为空时依次用 text/full_text 兜底：证据已取到就别整批丢掉
+    parts = []
+    for h in hits[:3]:
+        for key in ('snippet', 'text', 'full_text'):
+            v = h.get(key)
+            if isinstance(v, str) and v.strip():
+                parts.append(v.strip())
+                break
+    answer = '\n'.join(parts)
     if not answer:
         return []
     return [{'answer': answer, 'source': HYBRID_SOURCE,
@@ -162,6 +204,7 @@ if __name__ == '__main__':
     out = ask_subquestion('V-201 的材质', 'V-201', 'default')
     assert isinstance(out, dict) and 'hits' in out, out
     assert as_candidates(out) is not None
-    miss = ask_subquestion('V-201 的材质', 'V-201', 'no_such_kb')
+    miss = ask_subquestion('V-201 的材质', 'V-201',
+                           os.path.join(_db_home(), 'no_such_kb.db'))
     assert miss['stats']['stop'] == 'no_index', miss
     print('ok')
