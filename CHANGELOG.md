@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased] - 2026-12-10
+
+### 修复：双端契约改造代码审查 11 条问题
+
+> 主题：12-09 那批「门全绿 ≠ 功能可用」的独立审查结论落地。11 条可复现问题按报告逐条修，
+> 并给最严重的空转补一道能先红后绿的真实接线门。默认开关不变（`FO_THREE_STAGE` / `FO_EVIDENCE_FULL` 仍默认关，重排默认开）。
+
+**P1（先修）**
+- 三段协议空转：`codes/evidence_kb/memory_api.py` 按注册表实际存在的库名回退，不再拿 `<kb>.db` 定位不存在的证据库；`ask_subquestion` 的 stats 明示 `db` 与 `fallback_from`，不再静默 `no_index`。实测 `ask_subquestion('food')` 从 `no_index` 变 `stop=done`、10 候选。
+- 存量 `_ax` NameError：`codes/api_server.py` 的 axiom 异常回落分支不再引用未定义变量，异常路径不再 500。
+
+**P2**
+- 多实体拆问：`codes/query_understand.py` 的短写归一同时归一子问题文本，不再只改 `entity` 字段。
+- 重排判定：`codes/evidence_kb/rerank.py` 改本地缓存判定档，去掉判定路径上的 O(n) 外部 HTTP；`tier_factor` / `score_hit` / `rerank` 支持传 `db`。
+- 两个假阳性探针：`scripts/verify_rerank.py` 的 A/B 改走真实 rerank 接线（原来走 eval_qa，rerank 0 次恒真），并补本地判分缓存用例；`scripts/verify_memory_api.py` 的 M1 改为断言归一后的真实值，不再只验键存在。
+
+**P3**
+- `codes/three_stage.py`：注入 3 参 seek 且显式传 `with_full` 时不再让子问题报错却总报 `done`；`run()` 的 `skipped` 与 `reason` 语义对齐、返回结构统一。
+- `memory_api.as_candidates()` 不再因 snippet 为空丢弃整批已取到的证据。
+- `scripts/verify_evidence_full.py` 的 F1 改取命中段而非首段，消除多段文档假阴性。
+
+**新增门与验收**
+- 新门 `scripts/verify_three_stage_wiring.py`（三段候选真进 fusion，先红后绿验过）注册进 `run_all_gates.py`：全部自检门 **28 → 29**，fast **24 → 25**。新增回归测试 `codes/tests/test_three_stage_fixes.py`。
+- 本地实测：全门 **29/29 PASS**，pytest **267 passed + 2 skipped**，`pre_push_scan` PASS（未豁免 0）。
+
 ## [Unreleased] - 2026-12-09
 
 ### 三体协同 · 双端契约改进（D-1 ~ D-5，逐单落盘）
