@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased] - 2026-12-12
+
+### 修复：外部可控输入把内部状态弄脏（两处）+ 一处测试口径
+
+- `codes/query_understand.py`：`_resolve()` 不再对 `context.entities` 的元素直接 `str()`。
+  客户端传 `{"entities": [{"mention": "P005"}]}` 时，旧实现把 `"{'mention': 'P005'}的库存呢"`
+  当作题面继续送进检索与评测；现在只认字符串，或 dict 里的 `mention/entity/name/id`，
+  认不出就原样返回问题。实测：旧 `"{'mention': 'P005', 'class': 'Product'}的库存呢"` → 新 `"P005的库存呢"`。
+- `codes/api_server.py`：新增 `_open_judge_cache()`，判定档缓存只连**已存在**的证据库。
+  `sqlite3.connect()` 对不存在的路径会当场建库：库名没有对应 db（只有 `default.db`/`public.db`）时，
+  旧实现会在 `data/evidence/` 下留一个 8 KB 空库 + `judge_cache` 表（实测已复现）。
+- `codes/tests/test_event_bus.py`：本机装了不含 `MetricStore` 的 solo-agent-kit 时按"外部依赖缺失"skip
+  （CI 没有该目录本来就 skip），不让依赖版本不符冒充 event_bus 缺陷。
+
+**新增回归**：`codes/tests/test_input_hygiene.py`（6 例，两处缺陷各有"先红后绿"断言）。
+本地实测：pytest `273 passed, 2 skipped`；`pre_push_scan` PASS。
+
 ## [Unreleased] - 2026-12-10
 
 ### 修复：双端契约改造代码审查 11 条问题

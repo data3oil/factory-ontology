@@ -1938,6 +1938,24 @@ def _three_stage_enabled():
     return os.environ.get('FO_THREE_STAGE', '0') == '1'
 
 
+def _open_judge_cache(path):
+    """只连已存在的证据库；不存在就返回 None（不连）。
+
+    sqlite3.connect 对不存在的路径会当场新建一个空库文件：库名没有对应 db
+    （kb 未建索引，只有 default.db/public.db）时，判定档缓存会把\"库不存在\"
+    静默变成\"目录里多了一个空库 + 一张 judge_cache 表\"。比对用的库路径本身
+    也不该由这里创建。
+    """
+    if not path or not os.path.exists(path):
+        return None
+    import sqlite3
+    try:
+        return sqlite3.connect(path)
+    except Exception as exc:                              # noqa: BLE001
+        note_swallow('three_stage_judge_cache', exc)
+        return None
+
+
 def _ask_impl(req: AskReq):
     """问答引擎实现(供 ask 端点包装审计后调用)。"""
     ctx = _get_kb_ctx(req.kb)
@@ -2121,14 +2139,9 @@ def _ask_impl(req: AskReq):
             _ts_res = _ts.run(q, D, req.context or None, ontology=_onto, kb=_db_path,
                               with_full=_ma.want_full())
             if not _ts_res.get('skipped') and _ts_res.get('hits'):
-                # 判定档 rerank 复用 judge_cache：开连接传给 decide.score，避免逐条 HTTP
-                import sqlite3 as _sqlite3
-                _cache_db = None
-                try:
-                    _cache_db = _sqlite3.connect(_db_path)
-                except Exception as _ce:
-                    note_swallow('three_stage_judge_cache', _ce)
-                    _cache_db = None
+                # 判定档 rerank 复用 judge_cache：开连接传给 decide.score，避免逐条 HTTP。
+                # 库不存在时不连（_open_judge_cache 保证不在这里新建空库）。
+                _cache_db = _open_judge_cache(_db_path)
                 try:
                     _ranked = _rr.rerank(_ts_res['hits'], q, k=5, db=_cache_db)
                 finally:

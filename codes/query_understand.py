@@ -134,15 +134,33 @@ def _entities(q, D):
     return out
 
 
+def _ent_text(v):
+    """把上下文里的实体写法收成纯文本。
+
+    req.context 是客户端可控的 JSON：entities 里的元素可能是 dict（
+    {"mention": "P005"}），直接 str() 会拼出 "{'mention': 'P005'}的库存呢"
+    这种脏题面，污染检索与评测。认不出实体就返回空串，由调用方原样返回问题。
+    """
+    if isinstance(v, str):
+        return v.strip()
+    if isinstance(v, dict):
+        for k in ("mention", "entity", "name", "id"):
+            x = v.get(k)
+            if isinstance(x, str) and x.strip():
+                return x.strip()
+    return ""
+
+
 def _resolve(q, ctx):
     if not isinstance(ctx, dict):
         return q
     ent = ctx.get("entities")
+    rep = ""
     if isinstance(ent, list) and ent:
-        rep = str(ent[0])
-    elif isinstance(ctx.get("entity"), str) and ctx["entity"]:
-        rep = ctx["entity"]
-    else:
+        rep = _ent_text(ent[0])
+    if not rep:
+        rep = _ent_text(ctx.get("entity"))
+    if not rep:
         return q
     if not any(a in q for a in _ANAPHORA):
         return q
