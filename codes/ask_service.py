@@ -107,7 +107,12 @@ def _polish_rule_answer(question, raw_answer):
             _units = _re.findall(r"(?<=\d)[A-Za-z%°℃/][A-Za-z0-9%°℃/]*", str(raw_answer))
             _unit_ok = all(u in polished for u in _units)
             if _gap_ok and _unit_ok and all(_re.search(r"(?<!\d)" + _re.escape(n) + r"(?!\d)", polished) for n in _nums):
-                return polished.strip()
+                # 编号也不能凭空多出来（润色时把 B001 写成 B007 这类错最难发现）。
+                from answer_verify import verify
+                ok, why = verify(polished, str(raw_answer))
+                if ok:
+                    return polished.strip()
+                safe_log.swallow('ask.polish.reject', ValueError("；".join(why)))
     except Exception as exc:
         safe_log.swallow('ask.polish', exc)
     return raw_answer

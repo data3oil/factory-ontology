@@ -414,6 +414,18 @@ def answer_graph(question, nt_file, depth=1, max_nodes=40, model_key=None, lexic
     # 此处是漏网: api_server 只判非"[图检索]"即命中)。统一转成"[图检索]"前缀未答信号, 让链路下滑兜底。
     if ans and ans.startswith(_ERR_PREFIXES):
         ans = "[图检索] 模型暂不可用，无法生成图检索答案"
+    # 出口校验：模型在子图之外补数字/编号是最难发现的一类错。校验不过就拒答，
+    # 让链路走"没有依据"的固定话术，而不是把编出来的数交给用户。
+    if ans and not ans.startswith(_ERR_PREFIXES) and not ans.startswith("[图检索]"):
+        from answer_verify import verify
+        ok, why = verify(ans, context)
+        if not ok:
+            try:
+                from safe_log import swallow as _sw
+                _sw("graph_rag.verify", ValueError("；".join(why)))
+            except Exception:                              # noqa: BLE001
+                pass
+            ans = "[图检索] 生成的答案与证据不一致，已拒答（" + "；".join(why)[:60] + "）"
     return ans, context
 
 

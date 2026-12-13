@@ -2731,7 +2731,10 @@ def answer(q, data, D):
         #    `if "类型" in q and ...`），所以「AC-01 的投用年份是多少」根本走不到——
         #    改了四版都没生效就是因为位置错了，不是逻辑错。教训：**改引擎先确认缩进层级**。
 
-        if _attr_token and ("哪些" in q or "有哪" in q or "列出" in q) and not _attr_constrained:
+        # 属性名恰好是实体名时（"原料质检不合格"里的"原料"），这里拿到的是关系外键，
+        # 列出来是一串 R001/R009，读起来是乱码。这类问句要交给下面的状态/取值筛选。
+        _is_rel_attr = bool(_attr_token) and _attr_token in (D.get("entity_cn2en") or {})
+        if _attr_token and not _is_rel_attr and ("哪些" in q or "有哪" in q or "列出" in q) and not _attr_constrained:
             _attr_en = _attr_en_tok or (D.get("attr_cn2en") or {})[_attr_token]
             _sub = _entity_subset(q, D, data)
             # 类型/类别类字段名各库不一（type / category / deviceType / productType），
@@ -2798,6 +2801,15 @@ def answer(q, data, D):
             matched = _note_rows([(n, d) for n, d in sub.items()
                                   if _status_matches(d, st_en, aliases, D)],
                                  st_cn, lambda d: st_en)
+            if not matched:
+                # 值不在 status 字段上也在所难免：质检结论"不合格"、等级"一级品"这类取值
+                # 长在别的列。按值在所有文本字段里再找一次；命中就用，别直接答"无"。
+                # （实测 food 库"哪些原料质检不合格"原答"无不合格"，而 RM008 盐 的
+                #   qcResult 就是不合格 —— 假否定比漏答更危险。）
+                _want = {str(st_cn).strip(), str(st_en).strip()}
+                matched = _note_rows([(n, d) for n, d in sub.items()
+                                      if any(str(v).strip() in _want for v in d.values())],
+                                     st_cn, lambda d: st_en)
             return "列出所有%s:\n%s" % (st_cn, _fmt_names(names(matched))) if matched else "无%s" % st_cn
         ty_en, ty_cn = _find_enum(D, q, "type")
         if ty_en:
