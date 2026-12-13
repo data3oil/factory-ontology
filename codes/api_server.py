@@ -1614,6 +1614,7 @@ async def admin_doc_ingest(file: UploadFile = File(...),
     不可用时如实返回 ok=false + reason，不写半截数据。
     """
     target_kb = (kb or _active_kb(KB_NAME)).strip()
+    _kb_guard(target_kb)  # 多租户: 显式 kb 越权 → 403(与其它带 kb 的管理端点一致)
     kbdir = _kb_dir(target_kb)  # 内含 kb 名合法性校验(路径穿越防护) + 租户隔离目录
     if not kbdir:
         raise HTTPException(400, "非法知识库名")
@@ -1670,6 +1671,7 @@ async def admin_doc_ingest(file: UploadFile = File(...),
 def admin_doc_list(kb: str = Query(None, description="知识库，缺省=当前激活 kb")):
     """管理操作: 列出某 kb 已入库的文档(来自知识库 store)。"""
     target_kb = (kb or _active_kb(KB_NAME)).strip()
+    _kb_guard(target_kb)  # 多租户: 显式 kb 越权 → 403(与其它带 kb 的管理端点一致)
     kbdir = _kb_dir(target_kb)
     if not kbdir:
         raise HTTPException(400, "非法知识库名")
@@ -3136,7 +3138,9 @@ async def ontology_self_onboard(request: Request):
         if not fname or ext not in (".csv", ".json", ".xlsx"):
             continue  # 只接受表格/文本类数据文件
         try:
-            data = await f.read()
+            data = await _read_upload_capped(f)
+        except UploadTooLarge:
+            return _err_env(4131, "文件过大: 超过上限 %.0fMB (%s)" % (MAX_UPLOAD_MB, fname), start)
         except Exception as e:
             note_swallow("ontology_self_onboard", e)
             continue

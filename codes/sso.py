@@ -522,6 +522,23 @@ def _build_provider(name, cfg):
     )
 
 
+def _validate_role_map(name, cfg):
+    """启动校验: role_map 的目标角色必须是 admin/read。
+
+    映射到其它值(例如把 member 映射成 viewer)会被 _map_role 直接丢弃,
+    该类用户令牌一律 401 且没有任何启动提示。这里 fail-loud, 由调用方记
+    warning 并降级到仅本地凭据, 绝不留静默失效的陷阱。
+    """
+    rm = (cfg or {}).get("role_map")
+    if not isinstance(rm, dict):
+        return
+    bad = {k: v for k, v in rm.items() if v not in _VALID_ROLES}
+    if bad:
+        raise ValueError(
+            "SSO provider %r 的 role_map 目标角色无效: %r；合法值只有 %s"
+            % (name, bad, "/".join(_VALID_ROLES)))
+
+
 def from_env(path=None):
     """从配置 + 环境变量装载 SSORegistry。
 
@@ -531,6 +548,7 @@ def from_env(path=None):
     reg = SSORegistry()
     doc = load_config(path)
     for name, cfg in (doc.get("providers") or {}).items():
+        _validate_role_map(name, cfg)  # 配错角色 → 明确失败, 不静默让整类用户 401
         reg.register(_build_provider(name, cfg))
 
     # 便捷：无配置文件但给了共享密钥 → 合成一个 HS256 provider（测试/单机部署用）
