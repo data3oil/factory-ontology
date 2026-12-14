@@ -740,6 +740,16 @@ def _find_enum(dict_data, q, which, data=None):
                 # 进而抢走"状态+类型"组合分支 → 答"有 0 台运行中的设备"。
                 if canon in en_map and canon not in _ents:
                     return en_map[canon], canon
+                # 规范词未进 status_cn2en 时，只要它本身就是数据里的真实取值，
+                # 就直接用它当过滤值。food 词典 synonym_map 有 running:[正在生产,生产中]
+                # 但 status_cn2en={} → 旧版两轮反查全落空，别名白加，"正在生产的批次"
+                # 被答成全表 9 批（真值 7）。这里补上"规范词=台账原值"这一路。
+                if (canon not in en_map and canon not in _ents and data
+                        and which == "status"):
+                    _real = {str(_field(_d, "status", {}) or "").strip()
+                             for _d in data.values()}
+                    if canon in _real:
+                        return canon, term
                 # 规范词不在枚举键中，但同义词可能直接等于某枚举键。
                 # 🔴 候选词必须出现在问题里：synonym_map 一旦混进实体名（valve 的 smap
                 # 有 '设备' 键、其组内含 '运行中'），"设备有多少台" 就会返回
@@ -787,7 +797,7 @@ def _is_count_q(q):
 # 「多少/几」后面跟单位或名词时，"多少毫米""几台"整个 token 不是**取值**，
 # 而是疑问短语。取值过滤分支若不认这点，会把"口径最大的阀门是多少毫米"错答成
 # 「有 0 条（口径为多少毫米）」—— 把"回答的形状"当成"过滤的值"用。
-_INTERROG_PREFIX = ("多少", "什么", "几", "哪些", "哪种", "几何", "如何", "怎样", "谁", "多长", "多大", "多重")
+_INTERROG_PREFIX = ("多少", "什么", "哪", "几", "哪些", "哪种", "几何", "如何", "怎样", "谁", "多长", "多大", "多重")
 
 
 def _is_interrogative(tok):
@@ -2045,6 +2055,35 @@ def _early_lookup_answer(q, data, D, aliases):
 def _count_filter_answer(q, data, D, aliases, cn2cn, attr_en, _MEASURE, _measure_for, names):
     """answer() 中段：实体总数 / 状态 / 类型 / 区域 / 属性等值 的计数与过滤分支（行为保持抽取）。
     命中即返回答案（含 MISS_ANSWER 拒答），否则 None。"""
+    # ---- 取值型问句前置：问"多少钱/价格"要的是单元格取值，不是"有几个该实体" ----
+    # 「鲜牛奶卖多少钱」旧版被 _is_count_q 当计数，再被 _value_eq_in_question 命中
+    # productName=鲜牛奶 → 答"有 1 个鲜牛奶的"。价格是单元格值，必须优先于计数。
+    if re.search(r"(多少钱|什么价|价格|单价|售价)", q) and not _EXTREME.search(q):
+        _pv = _value_eq_in_question(q, data, aliases)
+        if _pv:
+            _pv_col, _pv_val, _ = _pv
+            for _d in data.values():
+                if str(_field(_d, _pv_col, aliases) or "").strip() != _pv_val:
+                    continue
+                _price_v = _field(_d, "price", aliases)
+                if _price_v not in (None, ""):
+                    return "%s的价格是 %s" % (_pv_val, _price_v)
+
+    # ---- 车间/产线等值限定 + 计数：库里没有该取值时也要诚实答 0 ----
+    # 「热处理车间的设备有几台」workshop 列根本没有"热处理车间"，_value_eq_in_question
+    # 只认真实存在的取值 → 不命中 → 落到实体总数答 10 台（把"没有"说成"全都有"）。
+    _ws_m = re.search(r"([\u4e00-\u9fff]{2,10}(?:车间|产线|厂区))的", q)
+    if _ws_m and _is_count_q(q) and not _EXTREME.search(q):
+        _ws_name = _ws_m.group(1)
+        _ws_attr = next((str(v) for k, v in (D.get("attr_cn2en") or {}).items()
+                         if k in q and str(v).lower() in ("workshop", "work_shop")), None)
+        if _ws_attr:
+            _ws_sub = _entity_subset(q, D, data)
+            _ws_n = sum(1 for _d in _ws_sub.values()
+                        if str(_attr_val(_d, _ws_attr, aliases, data) or "").strip() == _ws_name)
+            return "有 %d %s%s" % (_ws_n, _measure_for(q),
+                                  _entity_label_in_q(q, D, data) or "")
+
     # 兜底保留原硬编码映射（兼容旧词典）。
     # 数据来源 lexicon.get_entity_cn2uri()（与原 _ENTITY_CN2URI 键值逐一一致）。
     # 实体类中文名 -> 本库真实类名前缀。词典里的表名先在本库核对一遍再使用：
@@ -2134,6 +2173,28 @@ def _count_filter_answer(q, data, D, aliases, cn2cn, attr_en, _MEASURE, _measure
             if "总数" in q:
                 return "%s总数 %d" % (cn, n)
             return "有 %d %s%s" % (n, _MEASURE.get(cn, "个"), cn)
+
+    # ---- 取值清单: 「哪几类/哪几种/哪些类」问的是枚举值本身，不是去重个数 ----
+    # 「产品表里一共能分成哪几类阀门」的 golden 是六个阀门类型名，旧版被
+    # `(多少|几)(种|类)` 抢答成「共有 6 种类型」——数字对、内容错。
+    if re.search(r"哪(几|些)(种|类)", q):
+        _le_sub = _entity_subset(q, D, data)
+        _le_attr, _le_cn = _find_attr(D, q)
+        if _le_attr and _le_attr.lower() not in ("type", "category", "kind", "devicetype"):
+            _le_cols = [_le_attr]
+        else:
+            _le_cols = list(dict.fromkeys(
+                [a for a in (aliases.get("deviceType") or [])]
+                + ["deviceType", "category", "type", "kind"]))
+        _le_vals = set()
+        for _d in _le_sub.values():
+            for _c in _le_cols:
+                _v = str(_d.get(_c) or "").strip()
+                if _v:
+                    _le_vals.add(_v)
+                    break
+        if _le_vals:
+            return "%s有：%s" % (_le_cn or "类型", "、".join(sorted(_le_vals)))
 
     # ---- 数量: 状态/类型/区域 ----
     # 跨行业泛化增强：\"多少种/多少类\" = 某实体类下类型值去重计数
@@ -2392,12 +2453,13 @@ def _aggregate_answer(q, data, D, aliases, cn2cn, attr_en, attr_cn):
     if attr_en and re.search(r'\d+\s*[台个条]', q) and _EXTREME.search(q):
         n = int(_extract_nums(q)[0]) if _extract_nums(q) else 3
         sub = _entity_subset(q, D, data)  # 极值消歧: 只在该实体类实例中求极值
-        items = [(d, _num(_field(d, attr_en, aliases))) for d in sub.values()]
-        items = [(d, v) for d, v in items if v is not None]
+        items = [(k, d, _num(_field(d, attr_en, aliases))) for k, d in sub.items()]
+        items = [(k, d, v) for k, d, v in items if v is not None]
         is_max = _is_max(q)
-        items.sort(key=lambda x: x[1], reverse=is_max)
+        items.sort(key=lambda x: x[2], reverse=is_max)
         cname = attr_cn or cn2cn.get(attr_en, attr_en)
-        rows = ["  - %s (%s=%s)" % (_display_name(d, aliases, default=""), cname, v) for d, v in items[:n]]
+        rows = ["  - %s (%s=%s)" % (_display_name(d, aliases,
+                default=str(k).rsplit("_", 1)[-1]), cname, v) for k, d, v in items[:n]]
         return "%s%s的%d个:\n%s" % ("最高" if is_max else "最低", cname, n, "\n".join(rows))
 
     # ---- 单极值 (属性最大/最小/最长/最贵等) ----
@@ -2414,16 +2476,19 @@ def _aggregate_answer(q, data, D, aliases, cn2cn, attr_en, attr_cn):
         if _has_abstract and not _has_entity_ref and not _has_attr_ref:
             return MISS_ANSWER
         sub = _entity_subset(q, D, data)  # 极值消歧(P1): 只在该实体类实例中求极值
-        items = [(d, _num(_field(d, attr_en, aliases))) for d in sub.values()]
-        items = [(d, v) for d, v in items if v is not None]
+        items = [(k, d, _num(_field(d, attr_en, aliases))) for k, d in sub.items()]
+        items = [(k, d, v) for k, d, v in items if v is not None]
         if items:
             is_max = _is_max(q)
             # bug-C: 并列极值须全部列出, 不能只取 max/min 首个导致漏报并列者
-            bestv = (max if is_max else min)(x[1] for x in items)
-            best = [d for d, v in items if v == bestv]
+            bestv = (max if is_max else min)(x[2] for x in items)
+            best = [(k, d) for k, d, v in items if v == bestv]
             cname = attr_cn or cn2cn.get(attr_en, attr_en)
-            _note_rows([(d, bestv) for d in best], cname)
-            _names = "、".join(_display_name(d, aliases, default="") for d in best)
+            _note_rows([(d, bestv) for k, d in best], cname)
+            # 主键只存在于实例名（Valve_batches_B010）时，_display_name 取不到任何
+            # 名称字段 → 答案是"最大产量的记录:  (产量=78)"，主语空。用实例名末段兜底。
+            _names = "、".join(_display_name(d, aliases,
+                              default=str(k).rsplit("_", 1)[-1]) for k, d in best)
             return "%s的记录: %s (%s=%s)" % (("最大" if is_max else "最小") + cname, _names, cname, bestv)
 
     # ---- 平均 ----
