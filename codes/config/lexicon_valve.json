@@ -73,7 +73,13 @@
     "检查日期": "check_date",
     "部件名称": "part_name",
     "客户编号": "customer_id",
-    "地区": "region"
+    "地区": "region",
+    "大类": "device_type",
+    "报价": "price",
+    "标价": "price",
+    "产量": "quantity",
+    "销售金额": "amount",
+    "大区": "region"
   },
   "attr_en2cn": {
     "id": "编号",
@@ -266,7 +272,9 @@
     "运行中": [
       "运行",
       "正常",
-      "工作中"
+      "工作中",
+      "运转",
+      "正在运转"
     ],
     "待机": [
       "空闲"
@@ -347,6 +355,9 @@
     "叶轮": [
       "impeller",
       "叶轮片"
+    ],
+    "不合格": [
+      "没过关"
     ]
   },
   "entity_cn2en": {
@@ -360,7 +371,10 @@
     "批次配料": "valve_batch_ingredient",
     "批次原料": "valve_batch_ingredient",
     "质检": "valve_qc",
-    "供应商": "supplier"
+    "供应商": "supplier",
+    "销售流水": "valve_sales",
+    "产品目录": "valve_products",
+    "车间": "valve_equipment"
   },
   "numeric_fields": {
     "口径": "size_mm",
@@ -936,6 +950,37 @@
       "cn": "库存",
       "was": "inventory",
       "reason": "本库无此表：valve_batch_ingredient、valve_batches、valve_customers、valve_equipment、valve_products、valve_qc"
+    }
+  ],
+  "_alias_audit": [
+    {
+      "date": "2026-12-15",
+      "source": "P1-1 外部问法题集别名治理",
+      "added": {
+        "attr_cn2en": {
+          "大类": "device_type",
+          "报价": "price",
+          "标价": "price",
+          "产量": "quantity",
+          "销售金额": "amount",
+          "大区": "region"
+        },
+        "entity_cn2en": {
+          "销售流水": "valve_sales",
+          "产品目录": "valve_products",
+          "车间": "valve_equipment"
+        },
+        "synonym_map": {
+          "运行中": [
+            "运转",
+            "正在运转"
+          ],
+          "不合格": [
+            "没过关"
+          ]
+        }
+      },
+      "note": "外部问法题集 P1-1: 大类/报价/标价/产量/销售金额/大区为同义口径; 销售流水/产品目录为实体别名; 运转/没过关为状态别名"
     }
   ]
 }

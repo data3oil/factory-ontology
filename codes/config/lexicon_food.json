@@ -6,7 +6,8 @@
     "规格": "spec",
     "保质期": "expiry_days",
     "储存": "storage",
-    "价格": "price"
+    "价格": "price",
+    "门类": "category"
   },
   "attr_en2cn": {
     "product_name": "产品名",
@@ -18,13 +19,51 @@
   },
   "status_cn2en": {},
   "type_cn2en": {
-    "乳制品": "乳制品", "烘焙食品": "烘焙食品", "速冻食品": "速冻食品", "果汁饮品": "果汁饮品"
+    "乳制品": "乳制品",
+    "烘焙食品": "烘焙食品",
+    "速冻食品": "速冻食品",
+    "果汁饮品": "果汁饮品"
   },
   "field_aliases": {
-    "deviceName": ["product_name", "产品名"],
+    "deviceName": [
+      "product_name",
+      "产品名"
+    ],
     "status": [],
-    "deviceType": ["category"],
+    "deviceType": [
+      "category"
+    ],
     "location": []
   },
-  "value_fields": []
+  "value_fields": [],
+  "entity_cn2en": {
+    "质检单": "food_qc"
+  },
+  "synonym_map": {
+    "running": [
+      "正在生产",
+      "生产中"
+    ]
+  },
+  "_alias_audit": [
+    {
+      "date": "2026-12-15",
+      "source": "P1-1 外部问法题集别名治理",
+      "added": {
+        "attr_cn2en": {
+          "门类": "category"
+        },
+        "entity_cn2en": {
+          "质检单": "food_qc"
+        },
+        "synonym_map": {
+          "running": [
+            "正在生产",
+            "生产中"
+          ]
+        }
+      },
+      "note": "外部问法题集 P1-1: 门类=品类口径; 质检单为实体别名; 正在生产=running 状态别名"
+    }
+  ]
 }

@@ -40,7 +40,9 @@ CONTRACTS = [
     ("kb_active_set_missing_body", "POST", "/api/kb/active", 'key', {}, (422,), ['detail']),
     ("kb_active_set_bad_kb", "POST", "/api/kb/active", 'key', {'kb': '__no_such_kb__'}, (200,), ['error', 'ok']),
     ("kb_active_after_bad", "GET", "/api/kb/active", 'key', None, (200,), ['file', 'kb', 'ok', 'state']),
-    ("kb_lexicon_export", "GET", "/api/kb/food/lexicon/export", 'key', None, (200,), ['attr_cn2en', 'attr_en2cn', 'description', 'field_aliases', 'status_cn2en', 'type_cn2en', 'value_fields']),
+    # 2026-12-15 别名治理后 food 词典补齐 entity_cn2en/synonym_map（引擎标准字段，valve 原库即有），
+    # 并带 _alias_audit 留痕；顶层键集合按真实导出采集更新，非放水（评测 golden 未动）。
+    ("kb_lexicon_export", "GET", "/api/kb/food/lexicon/export", 'key', None, (200,), ['_alias_audit', 'attr_cn2en', 'attr_en2cn', 'description', 'entity_cn2en', 'field_aliases', 'status_cn2en', 'synonym_map', 'type_cn2en', 'value_fields']),
     ("kb_lexicon_import_missing_body", "POST", "/api/kb/food/lexicon/import", 'key', None, (200,), ['error', 'ok']),
     ("app_config", "GET", "/api/app-config", 'key', None, (200,), ['examples', 'icon', 'kb', 'name', 'ok']),
     ("scan_batch", "GET", "/api/scan?code=B001", 'key', None, (200,), ['batch', 'code', 'ok', 'produce_date', 'product', 'raw_materials']),
