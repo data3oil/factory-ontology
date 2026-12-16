@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "factory-ontology"
+version = "0.6.3"
+description = "工厂本体驱动的确定性数据问答框架：CSV 台账进，带证据的答案出"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "三油科技", email = "data3oil@example.com" }]
+keywords = ["ontology", "knowledge-graph", "rag", "manufacturing", "question-answering"]
+classifiers = [
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+]
+# 核心路径（规则引擎 / 本体建模 / GraphRAG / MCP）纯标准库，零硬依赖。
+# 可选能力（REST API / LLM 兜底 / SQLite 图 / 中文分词）走 extras，不破坏零依赖定位。
+dependencies = []
+
+[project.optional-dependencies]
+api = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "pydantic>=2.0", "python-multipart>=0.0.9"]
+llm = ["requests>=2.31"]
+vector = ["chromadb>=0.5", "numpy>=1.24"]
+jieba = ["jieba>=0.42"]
+all = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "pydantic>=2.0",
+       "python-multipart>=0.0.9", "requests>=2.31", "jieba>=0.42"]
+
+[project.scripts]
+factory-ontology = "factory_ontology.run:main"
+
+[project.urls]
+Homepage = "https://www.data3oil.com/open-source/"
+Repository = "https://github.com/data3oil/factory-ontology"
+
+[tool.setuptools]
+# 把整个 codes/ 作为单一顶层包 factory_ontology 安装。run.py / api_server.py /
+# mcp_server.py 都用 os.path.dirname(__file__) 定位同目录模块与 config/data_*/output，
+# 因此 codes/ 必须作为不可分割的包整体安装，且其根模块（run.py 等）必须落在
+# factory_ontology/ 下——不能用 packages.find（会把子包散装到 site-packages 顶层）。
+include-package-data = true
+# codes/ 整体就是唯一一个包。子目录（agents/core/routes/...）不注册为 python 子包，
+# 而是作为包数据整体带入——因为源码用 importlib.util.spec_from_file_location 按相对
+# 路径加载同目录模块，只要目录结构原样落在 factory_ontology/ 下就能跑，不需要
+# 变成可 import 的 factory_ontology.agents 之类。
+packages = ["factory_ontology"]
+
+[tool.setuptools.package-dir]
+factory_ontology = "codes"
+
+[tool.setuptools.package-data]
+# 关键：config 与示例数据必须打进包，否则装上后 setup-schema / ask 跑不通。
+# 用 ** 递归收所有子目录里的 py/json/csv/nt 等，不遗漏任何运行时资源。
+factory_ontology = ["**/*"]

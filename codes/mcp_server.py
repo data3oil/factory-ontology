@@ -9,12 +9,15 @@ AI 原生：任何支持 MCP 的 agent（Claude/Cursor/自研等）都能调用�
 
 用法：
     python mcp_server.py <KB环境变量>   # 或直接跑，默认 food
-工具：
+工具（tools/list 实际暴露四个，与下列清单一一对应）：
     ask           自然语言问答(复用规则→逻辑→GraphRAG→BM25→miss 链路)
     trace_forward 正向溯源(批次→原料)
     trace_reverse 反向溯源(原料→受影响批次/产品)
     stats         知识库统计
-    export        溯源报告导出
+
+边界（2026-12-15 写清，不假设已通用）：当前溯源工具与 IRI 前缀仍是 food 专用
+（Food_* 硬编码）；`FOOD_KB` 可切库名，但 trace_* 对非 food 库返回空结果。
+版本与 api_server / 前端同源，读 codes/run.py 的 __version__，不在此另写死。
 """
 import sys
 import json
@@ -110,11 +113,16 @@ def _bm():
 
 
 def _ask(question: str) -> dict:
-    """完整问答链路：规则 → 逻辑桥 → GraphRAG → BM25 混合 → miss。"""
-    # 1 规则
-    ans = v3.answer(question, QDATA, DICT)
-    if ans != MISS_ANSWER:
-        return {"mode": "rule", "answer": ans}
+    """完整问答链路：规则 → 逻辑桥 → GraphRAG → BM25 混合 → miss。
+
+    2026-12-15：规则分支改用 answer_envelope，让每个答案自带可回溯 evidence
+    （与 /api/ask 同一信封口径）。老 answer() 字符串接口不动，只在这里换调用。
+    """
+    # 1 规则（带证据信封，未命中由 envelope 的 hit/detail 判定）
+    env = v3.answer_envelope(question, QDATA, DICT)
+    if env.get("hit"):
+        return {"mode": "rule", "answer": env["answer"], "hit": True,
+                "evidence": env.get("evidence") or [], "confidence": env.get("confidence")}
     # 2 逻辑桥
     try:
         import logical_qa
@@ -138,17 +146,38 @@ def _ask(question: str) -> dict:
 
 
 def _forward_trace(batch: str) -> dict:
+    """批次 → 产品 + 原料。
+
+    2026-12-15 修复：usesRawMaterial 并不挂在批次节点上，而是挂在
+    Food_batch_ingredient_<batch> 这个 junction 上（与 _reverse_trace 同构）。
+    旧实现只扫批次的直接边，materials 永远为空；现按 junction.belongsToBatch
+    定位真实批次，再从 junction.usesRawMaterial 取原料，批次自身 produces 取产品。
+    """
     import graph_rag as _gr
     result = {"batch": batch, "products": [], "materials": []}
+
+    def _vals(v):
+        return v if isinstance(v, list) else [v]
+
     for node, props in GRAPH.items():
-        if _gr.tail(node).startswith("Food_batches_") and _gr.tail(node).endswith(batch):
+        tail = _gr.tail(node)
+        # 批次自身：produces → 产品（保留 productRef 兼容老数据）
+        if tail.startswith("Food_batches_") and tail.endswith(batch):
             for rel, vals in props.items():
-                r = _gr.tail(rel)
-                for v in (vals if isinstance(vals, list) else [vals]):
-                    if r == "usesRawMaterial":
-                        result["materials"].append(_gr.tail(v))
-                    elif r in ("produces", "productRef"):
-                        result["products"].append(_gr.tail(v))
+                if _gr.tail(rel) in ("produces", "productRef"):
+                    result["products"].extend(_gr.tail(v) for v in _vals(vals))
+        # junction：usesRawMaterial → 原料（必须经 belongsToBatch 对上本批次）
+        if tail.startswith("Food_batch_ingredient_"):
+            in_batch = any(_gr.tail(v).endswith(batch)
+                           for rel, vals in props.items()
+                           if _gr.tail(rel) == "belongsToBatch" for v in _vals(vals))
+            if not in_batch:
+                continue
+            for rel, vals in props.items():
+                if _gr.tail(rel) == "usesRawMaterial":
+                    result["materials"].extend(_gr.tail(v) for v in _vals(vals))
+    result["products"] = list(dict.fromkeys(result["products"]))
+    result["materials"] = list(dict.fromkeys(result["materials"]))
     return result
 
 
@@ -203,13 +232,25 @@ TOOLS = [
 ]
 
 
+def _server_version():
+    """版本单一事实源 = codes/run.py 的 __version__（同 api_server._read_app_version）。"""
+    try:
+        import re as _re
+        with open(os.path.join(os.path.dirname(__file__), "run.py"), encoding="utf-8") as f:
+            m = _re.search(r'__version__\s*=\s*["\']([^"\']+)["\']', f.read())
+            return m.group(1) if m else "0.0.0"
+    except Exception:
+        return "0.0.0"
+
+
 def _handle(req: dict) -> dict:
     mid = req.get("id")
     method = req.get("method")
     params = req.get("params") or {}
     if method == "initialize":
         return {"jsonrpc": "2.0", "id": mid,
-                "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "factory-ontology-mcp", "version": "0.1"}}}
+                "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
+                           "serverInfo": {"name": "factory-ontology-mcp", "version": _server_version()}}}
     if method == "notifications/initialized":
         return None  # 无响应
     if method == "tools/list":

@@ -539,6 +539,51 @@
     "泵轴": "pump_shaft",
     "轴承座": "bearing_house"
   },
+  "_disabled_by_align": [
+    {
+      "map": "entity_cn2en",
+      "cn": "订单",
+      "was": "order",
+      "reason": "本库无此表：valve_batch_ingredient、valve_batches、valve_customers、valve_equipment、valve_products、valve_qc"
+    },
+    {
+      "map": "entity_cn2en",
+      "cn": "库存",
+      "was": "inventory",
+      "reason": "本库无此表：valve_batch_ingredient、valve_batches、valve_customers、valve_equipment、valve_products、valve_qc"
+    }
+  ],
+  "_alias_audit": [
+    {
+      "date": "2026-12-15",
+      "source": "P1-1 外部问法题集别名治理",
+      "added": {
+        "attr_cn2en": {
+          "大类": "device_type",
+          "报价": "price",
+          "标价": "price",
+          "产量": "quantity",
+          "销售金额": "amount",
+          "大区": "region"
+        },
+        "entity_cn2en": {
+          "销售流水": "valve_sales",
+          "产品目录": "valve_products",
+          "车间": "valve_equipment"
+        },
+        "synonym_map": {
+          "运行中": [
+            "运转",
+            "正在运转"
+          ],
+          "不合格": [
+            "没过关"
+          ]
+        }
+      },
+      "note": "外部问法题集 P1-1: 大类/报价/标价/产量/销售金额/大区为同义口径; 销售流水/产品目录为实体别名; 运转/没过关为状态别名"
+    }
+  ],
   "review": {
     "pending": [
       {
@@ -932,55 +977,146 @@
         "name": "check_date",
         "kept": "检查日期",
         "suggested": "检验日期"
+      },
+      {
+        "key": "attr_cn2en",
+        "name": "原料",
+        "kept": "raw_parts",
+        "suggested": "raw_id"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "model_code",
+        "kept": "型号代码",
+        "suggested": "型号编码"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "product_name",
+        "kept": "产品名称",
+        "suggested": "产品名"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "type",
+        "kept": "类型",
+        "suggested": "阀门类型"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "size_mm",
+        "kept": "尺寸(mm)",
+        "suggested": "口径(mm)"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "connection",
+        "kept": "连接方式",
+        "suggested": "连接形式"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "seal_material",
+        "kept": "密封材质",
+        "suggested": "密封面材质"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "customer_name",
+        "kept": "客户名称",
+        "suggested": "客户名"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "product_id",
+        "kept": "产品编号",
+        "suggested": "产品"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "customer_id",
+        "kept": "客户编号",
+        "suggested": "客户"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "device_name",
+        "kept": "设备名称",
+        "suggested": "设备名"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "part_name",
+        "kept": "部件名称",
+        "suggested": "部件名"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "batch_id",
+        "kept": "批次编号",
+        "suggested": "批次"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "raw_id",
+        "kept": "原料编号",
+        "suggested": "原料"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "check_item",
+        "kept": "检查项目",
+        "suggested": "检验项"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "press_rule",
+        "kept": "压力规则",
+        "suggested": "试验压力"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "hold_sec",
+        "kept": "保压秒数",
+        "suggested": "保压(秒)"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "leak_bubbles_min",
+        "kept": "泄漏气泡",
+        "suggested": "泄漏率(泡/min)"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "checker",
+        "kept": "检查员",
+        "suggested": "检验员"
+      },
+      {
+        "key": "attr_en2cn",
+        "name": "check_date",
+        "kept": "检查日期",
+        "suggested": "检验日期"
+      },
+      {
+        "key": "synonym_map",
+        "name": "运行中",
+        "kept": [
+          "运行",
+          "正常",
+          "工作中",
+          "运转",
+          "正在运转"
+        ],
+        "suggested": [
+          "运行",
+          "正常",
+          "工作中"
+        ]
       }
     ],
-    "kept": 205,
-    "added": 69
+    "kept": 202,
+    "added": 80
   },
-  "merged_from_previous": true,
-  "_disabled_by_align": [
-    {
-      "map": "entity_cn2en",
-      "cn": "订单",
-      "was": "order",
-      "reason": "本库无此表：valve_batch_ingredient、valve_batches、valve_customers、valve_equipment、valve_products、valve_qc"
-    },
-    {
-      "map": "entity_cn2en",
-      "cn": "库存",
-      "was": "inventory",
-      "reason": "本库无此表：valve_batch_ingredient、valve_batches、valve_customers、valve_equipment、valve_products、valve_qc"
-    }
-  ],
-  "_alias_audit": [
-    {
-      "date": "2026-12-15",
-      "source": "P1-1 外部问法题集别名治理",
-      "added": {
-        "attr_cn2en": {
-          "大类": "device_type",
-          "报价": "price",
-          "标价": "price",
-          "产量": "quantity",
-          "销售金额": "amount",
-          "大区": "region"
-        },
-        "entity_cn2en": {
-          "销售流水": "valve_sales",
-          "产品目录": "valve_products",
-          "车间": "valve_equipment"
-        },
-        "synonym_map": {
-          "运行中": [
-            "运转",
-            "正在运转"
-          ],
-          "不合格": [
-            "没过关"
-          ]
-        }
-      },
-      "note": "外部问法题集 P1-1: 大类/报价/标价/产量/销售金额/大区为同义口径; 销售流水/产品目录为实体别名; 运转/没过关为状态别名"
-    }
-  ]
+  "merged_from_previous": true
 }

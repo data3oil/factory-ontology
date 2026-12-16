@@ -166,3 +166,7 @@ demo/eval-page/_last_run.json
 
 # CodeAgent 工具锁（每次运行动态生成，不入库）
 .codeagent-locks/
+
+# pip 构建产物（任务三 packaging 时生成，不入库）
+build/
+*.egg-info/

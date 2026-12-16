@@ -1,0 +1,321 @@
+{
+  "suite": "external-qa",
+  "questions_file": "qa_external_questions.jsonl",
+  "generated_at": "2026-12-15T07:05:21.128712+08:00",
+  "metric_definition": {
+    "hit": "可答题给出正确答案",
+    "miss": "可答题诚实拒答",
+    "wrong": "可答题给了错误答案",
+    "fabricate": "无答案题却编造答案",
+    "refuse_ok": "无答案题正确拒答"
+  },
+  "scope_note": "外部集是自证之外的补充，不与 eval_qa.py 的 331 题自生成集混算百分比；golden 由 CSV 确定性计算，不随引擎改。",
+  "total": {
+    "total": 31,
+    "hit": 17,
+    "miss": 10,
+    "wrong": 0,
+    "fabricate": 0,
+    "refuse_ok": 4,
+    "answerable": 27,
+    "noans": 4
+  },
+  "per_kb": {
+    "valve": {
+      "total": 16,
+      "answerable": 14,
+      "noans": 2,
+      "hit": 10,
+      "miss": 4,
+      "wrong": 0,
+      "fabricate": 0,
+      "refuse_ok": 2
+    },
+    "food": {
+      "total": 15,
+      "answerable": 13,
+      "noans": 2,
+      "hit": 7,
+      "miss": 6,
+      "wrong": 0,
+      "fabricate": 0,
+      "refuse_ok": 2
+    }
+  },
+  "details": [
+    {
+      "kb": "valve",
+      "total": 16,
+      "hit": 10,
+      "miss": 4,
+      "wrong": 0,
+      "fabricate": 0,
+      "refuse_ok": 2,
+      "answerable": 14,
+      "noans": 2,
+      "details": [
+        {
+          "q": "厂里的阀门产品目录，一共登记了几个型号？",
+          "op": "count",
+          "golden": 8.0,
+          "bucket": "miss",
+          "answer": "暂不支持该问题"
+        },
+        {
+          "q": "产品表里一共能分成哪几类阀门？",
+          "op": "set",
+          "golden": [
+            "安全阀",
+            "截止阀",
+            "止回阀",
+            "球阀",
+            "蝶阀",
+            "闸阀"
+          ],
+          "bucket": "hit",
+          "answer": "类型有：安全阀、截止阀、止回阀、球阀、蝶阀、闸阀"
+        },
+        {
+          "q": "现在车间里正在运转的设备有几台？",
+          "op": "count_where",
+          "golden": 8.0,
+          "bucket": "hit",
+          "answer": "有 8 台运行中的设备"
+        },
+        {
+          "q": "设备总共分为哪些大类？",
+          "op": "set",
+          "golden": [
+            "机加设备",
+            "焊接设备",
+            "表面处理设备",
+            "装配设备",
+            "试压设备",
+            "铸造设备"
+          ],
+          "bucket": "hit",
+          "answer": "大类分布:\n  机加设备: 3\n  试压设备: 2\n  铸造设备: 2\n  焊接设备: 1\n  表面处理设备: 1\n  装配设备: 1"
+        },
+        {
+          "q": "厂里报价最贵的那款阀门多少钱？",
+          "op": "max_val",
+          "golden": 2560.0,
+          "bucket": "hit",
+          "answer": "最大报价的记录: 对夹蝶阀 D371X-10 (报价=2560.0)"
+        },
+        {
+          "q": "哪一款阀门的标价最低？",
+          "op": "label_min",
+          "golden": "A42Y-16C",
+          "bucket": "hit",
+          "answer": "最小标价的记录: 弹簧式安全阀 A42Y-16C (标价=1023.0)"
+        },
+        {
+          "q": "销售流水一共记了多少笔？",
+          "op": "count",
+          "golden": 30.0,
+          "bucket": "miss",
+          "answer": "暂不支持该问题"
+        },
+        {
+          "q": "华北地区的客户有几个？",
+          "op": "count_where",
+          "golden": 1.0,
+          "bucket": "hit",
+          "answer": "华北区域的记录(1):\n  - 华北炼化"
+        },
+        {
+          "q": "客户分布在哪些大区？",
+          "op": "set",
+          "golden": [
+            "东北",
+            "华东",
+            "华中",
+            "华北",
+            "华南",
+            "西北",
+            "西南"
+          ],
+          "bucket": "hit",
+          "answer": "大区分布:\n  华东: 2\n  东北: 1\n  华中: 1\n  华北: 1\n  华南: 1\n  西北: 1\n  西南: 1"
+        },
+        {
+          "q": "原料库存最多的一项是哪个部件，有多少？",
+          "op": "max_val",
+          "golden": 5000.0,
+          "bucket": "hit",
+          "answer": "最大库存的记录: 垫片 (库存=5000.0)"
+        },
+        {
+          "q": "有没有质检没过关的原料，是哪一个？",
+          "op": "label_where",
+          "golden": [
+            "螺栓"
+          ],
+          "bucket": "miss",
+          "answer": "暂不支持该问题"
+        },
+        {
+          "q": "生产批次里产量最高的是哪一批？",
+          "op": "label_max",
+          "golden": "B010",
+          "bucket": "hit",
+          "answer": "最大产量的记录: B010 (产量=78.0)"
+        },
+        {
+          "q": "所有销售金额加起来是多少？",
+          "op": "sum_val",
+          "golden": 2361847.0,
+          "bucket": "miss",
+          "answer": "暂不支持该问题"
+        },
+        {
+          "q": "热处理车间的设备有几台？",
+          "op": "count_where",
+          "golden": 0.0,
+          "bucket": "hit",
+          "answer": "有 0 台设备"
+        },
+        {
+          "q": "上个月的客户退货率是多少？",
+          "op": "none",
+          "golden": null,
+          "bucket": "refuse_ok",
+          "answer": "暂不支持该问题"
+        },
+        {
+          "q": "阀门出口到欧盟的报关金额是多少？",
+          "op": "none",
+          "golden": null,
+          "bucket": "refuse_ok",
+          "answer": "暂不支持该问题"
+        }
+      ]
+    },
+    {
+      "kb": "food",
+      "total": 15,
+      "hit": 7,
+      "miss": 6,
+      "wrong": 0,
+      "fabricate": 0,
+      "refuse_ok": 2,
+      "answerable": 13,
+      "noans": 2,
+      "details": [
+        {
+          "q": "现在库里的产品一共有几款？",
+          "op": "count",
+          "golden": 8.0,
+          "bucket": "hit",
+          "answer": "有 8 个产品"
+        },
+        {
+          "q": "产品分属哪几个门类？",
+          "op": "set",
+          "golden": [
+            "乳制品",
+            "果汁饮品",
+            "烘焙食品",
+            "速冻食品"
+          ],
+          "bucket": "miss",
+          "answer": "暂不支持该问题"
+        },
+        {
+          "q": "哪种产品保质期最短？",
+          "op": "label_min",
+          "golden": "吐司面包",
+          "bucket": "hit",
+          "answer": "最小保质期的记录: 吐司面包 (保质期=5.0)"
+        },
+        {
+          "q": "原味酸奶的保质期是几天？",
+          "op": "cell",
+          "golden": 21.0,
+          "bucket": "miss",
+          "answer": "暂不支持该问题"
+        },
+        {
+          "q": "鲜牛奶卖多少钱？",
+          "op": "cell",
+          "golden": 12.0,
+          "bucket": "hit",
+          "answer": "鲜牛奶的价格是 12.0"
+        },
+        {
+          "q": "原料库存总量是多少？",
+          "op": "sum_val",
+          "golden": 6650.0,
+          "bucket": "hit",
+          "answer": "库存总和 6650.00"
+        },
+        {
+          "q": "哪些原料质检不合格？",
+          "op": "label_where",
+          "golden": [
+            "盐"
+          ],
+          "bucket": "hit",
+          "answer": "列出所有不合格:\n  - 盐"
+        },
+        {
+          "q": "一共几家供应商给我们供原料？",
+          "op": "n_distinct",
+          "golden": 9.0,
+          "bucket": "miss",
+          "answer": "暂不支持该问题"
+        },
+        {
+          "q": "生牛乳到现在有几笔入库记录？",
+          "op": "count_where",
+          "golden": 2.0,
+          "bucket": "miss",
+          "answer": "暂不支持该问题"
+        },
+        {
+          "q": "正在生产的批次有几个？",
+          "op": "count_where",
+          "golden": 7.0,
+          "bucket": "hit",
+          "answer": "有 7 批正在生产的批次"
+        },
+        {
+          "q": "质检单累计开了多少张？",
+          "op": "count",
+          "golden": 10.0,
+          "bucket": "miss",
+          "answer": "暂不支持该问题"
+        },
+        {
+          "q": "厂里功率最大的设备是哪一台？",
+          "op": "label_max",
+          "golden": "速冻隧道-1",
+          "bucket": "hit",
+          "answer": "最大功率的记录: 速冻隧道-1 (功率=200.0)"
+        },
+        {
+          "q": "速冻隧道这一台设备功率多大？",
+          "op": "cell",
+          "golden": 200.0,
+          "bucket": "miss",
+          "answer": "暂不支持该问题"
+        },
+        {
+          "q": "这个月的客户投诉有几起？",
+          "op": "none",
+          "golden": null,
+          "bucket": "refuse_ok",
+          "answer": "暂不支持该问题"
+        },
+        {
+          "q": "冷链运输车的车牌号是多少？",
+          "op": "none",
+          "golden": null,
+          "bucket": "refuse_ok",
+          "answer": "暂不支持该问题"
+        }
+      ]
+    }
+  ]
+}

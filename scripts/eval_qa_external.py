@@ -32,62 +32,27 @@ CODES = os.path.join(ROOT, "codes")
 if CODES not in sys.path:
     sys.path.insert(0, CODES)
 
-# ---------------------------------------------------------------- 题集
+# ---------------------------------------------------------------- 题集（与脚本解耦）
+# 2026-12-15：题集从脚本里抽到 qa_external_questions.jsonl；本脚本只读题集，
+# 不改 golden 算法、不改判分口径。加题 = PR 往 JSONL 加一行，不许改 golden 规则。
+# 每行字段：kb / question / type / golden_rule(op+表+列+条件) / source。
 # op 说明：count 行数 / n_distinct 去重计数 / max_val 最大值 / min_val 最小值 /
 #          sum_val 求和 / set 全部去重值 / label_max 取最大值那行的标签 /
-#          label_where 按条件取标签 / count_where 按条件计数 / none 库里没有
-VALVE = [
-    ("厂里的阀门产品目录，一共登记了几个型号？", {"op": "count", "table": "valve_products"}),
-    ("产品表里一共能分成哪几类阀门？", {"op": "set", "table": "valve_products", "col": "type"}),
-    ("现在车间里正在运转的设备有几台？", {"op": "count_where", "table": "valve_equipment",
-                                        "col": "status", "val": "运行中"}),
-    ("设备总共分为哪些大类？", {"op": "set", "table": "valve_equipment", "col": "device_type"}),
-    ("厂里报价最贵的那款阀门多少钱？", {"op": "max_val", "table": "valve_products", "col": "price"}),
-    ("哪一款阀门的标价最低？", {"op": "label_min", "table": "valve_products",
-                             "col": "price", "label": "model_code"}),
-    ("销售流水一共记了多少笔？", {"op": "count", "table": "valve_sales"}),
-    ("华北地区的客户有几个？", {"op": "count_where", "table": "valve_customers",
-                              "col": "region", "val": "华北"}),
-    ("客户分布在哪些大区？", {"op": "set", "table": "valve_customers", "col": "region"}),
-    ("原料库存最多的一项是哪个部件，有多少？", {"op": "max_val", "table": "valve_raw_materials",
-                                   "col": "stock"}),
-    ("有没有质检没过关的原料，是哪一个？", {"op": "label_where", "table": "valve_raw_materials",
-                                "col": "qc_result", "val": "不合格", "label": "part_name"}),
-    ("生产批次里产量最高的是哪一批？", {"op": "label_max", "table": "valve_batches",
-                             "col": "quantity", "label": "id"}),
-    ("所有销售金额加起来是多少？", {"op": "sum_val", "table": "valve_sales", "col": "amount"}),
-    ("热处理车间的设备有几台？", {"op": "count_where", "table": "valve_equipment",
-                          "col": "workshop", "val": "热处理车间"}),
-    ("上个月的客户退货率是多少？", {"op": "none"}),
-    ("阀门出口到欧盟的报关金额是多少？", {"op": "none"}),
-]
+#          label_where 按条件取标签 / count_where 按条件计数 / cell 定点取值 / none 库里没有
+QUESTIONS_FILE = os.path.join(HERE, "qa_external_questions.jsonl")
 
-FOOD = [
-    ("现在库里的产品一共有几款？", {"op": "count", "table": "food_products"}),
-    ("产品分属哪几个门类？", {"op": "set", "table": "food_products", "col": "category"}),
-    ("哪种产品保质期最短？", {"op": "label_min", "table": "food_products",
-                        "col": "expiry_days", "label": "product_name"}),
-    ("原味酸奶的保质期是几天？", {"op": "cell", "table": "food_products", "key": "product_name",
-                          "key_val": "原味酸奶", "col": "expiry_days"}),
-    ("鲜牛奶卖多少钱？", {"op": "cell", "table": "food_products", "key": "product_name",
-                    "key_val": "鲜牛奶", "col": "price"}),
-    ("原料库存总量是多少？", {"op": "sum_val", "table": "food_raw_materials", "col": "stock_qty"}),
-    ("哪些原料质检不合格？", {"op": "label_where", "table": "food_raw_materials",
-                       "col": "qc_result", "val": "不合格", "label": "raw_name"}),
-    ("一共几家供应商给我们供原料？", {"op": "n_distinct", "table": "food_raw_materials",
-                             "col": "supplier"}),
-    ("生牛乳到现在有几笔入库记录？", {"op": "count_where", "table": "food_raw_materials",
-                            "col": "raw_name", "val": "生牛乳"}),
-    ("正在生产的批次有几个？", {"op": "count_where", "table": "food_batches",
-                        "col": "status", "val": "running"}),
-    ("质检单累计开了多少张？", {"op": "count", "table": "food_qc"}),
-    ("厂里功率最大的设备是哪一台？", {"op": "label_max", "table": "food_equipment",
-                            "col": "power_kw", "label": "device_name"}),
-    ("速冻隧道这一台设备功率多大？", {"op": "cell", "table": "food_equipment",
-                             "key": "device_name", "key_val": "速冻隧道-1", "col": "power_kw"}),
-    ("这个月的客户投诉有几起？", {"op": "none"}),
-    ("冷链运输车的车牌号是多少？", {"op": "none"}),
-]
+
+def load_questions(path=QUESTIONS_FILE):
+    """读 JSONL 题集，按 kb 分组。golden_rule 保持 dict 原样交给 golden()。"""
+    sets = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            row = json.loads(line)
+            sets.setdefault(row["kb"], []).append((row["question"], row["golden_rule"]))
+    return sets
 
 # ---------------------------------------------------------------- golden 计算
 def _rows(kb: str, table: str) -> list:
@@ -209,10 +174,13 @@ def run(kb: str, qs) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--kb", default=None, help="只跑某个 KB（valve / food）")
-    ap.add_argument("--json", default=None, help="明细落盘路径")
+    ap.add_argument("--json", default=None, help="明细落盘路径（兼容旧参数）")
+    ap.add_argument("--questions", default=QUESTIONS_FILE, help="题集 JSONL 路径")
+    ap.add_argument("--results", default=None,
+                    help="结构化结果落盘（默认 <questions 同目录>/external_results.json）")
     a = ap.parse_args()
 
-    sets = {"valve": VALVE, "food": FOOD}
+    sets = load_questions(a.questions)
     if a.kb:
         sets = {a.kb: sets[a.kb]}
 
@@ -249,6 +217,28 @@ def main() -> int:
         with open(a.json, "w", encoding="utf-8") as f:
             json.dump(allstat, f, ensure_ascii=False, indent=2)
         print("   明细 -> %s" % a.json)
+
+    # 结构化结果：命中/未命中/误答/编造四项分列，机器可读。
+    # 口径声明写进文件，杜绝把自生成集(331题)与外部集(31题)混成一个百分比。
+    results_path = a.results or os.path.join(os.path.dirname(a.questions), "external_results.json")
+    payload = {
+        "suite": "external-qa",
+        "questions_file": os.path.basename(a.questions),
+        "generated_at": __import__("datetime").datetime.now().astimezone().isoformat(),
+        "metric_definition": {
+            "hit": "可答题给出正确答案", "miss": "可答题诚实拒答",
+            "wrong": "可答题给了错误答案", "fabricate": "无答案题却编造答案",
+            "refuse_ok": "无答案题正确拒答",
+        },
+        "scope_note": "外部集是自证之外的补充，不与 eval_qa.py 的 331 题自生成集混算百分比；golden 由 CSV 确定性计算，不随引擎改。",
+        "total": tot,
+        "per_kb": {s["kb"]: {k: s[k] for k in ("total", "answerable", "noans", "hit", "miss",
+                                               "wrong", "fabricate", "refuse_ok")} for s in allstat},
+        "details": allstat,
+    }
+    with open(results_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    print("   结构化结果 -> %s" % results_path)
     return 0
 
 

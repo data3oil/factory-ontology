@@ -49,6 +49,7 @@ jobs:
           python scripts/check_route_reachability.py
           python scripts/check_silent_except.py
           python scripts/check_ui_copy.py
+          python scripts/check_mcp_contract.py
 
       - name: 运行单测(数据加载/本体生成/规则问答/GraphRAG)
         run: |
@@ -157,3 +158,59 @@ jobs:
         run: python scripts/prebuild_nt.py
       - name: 全部自检门（17 道，任一不过即失败）
         run: python scripts/run_all_gates.py
+
+  packaging:
+    # 一条命令安装（2026-12-15 任务三）：干净 venv pip install .，换到临时目录
+    # 跑 setup-schema + ask，验证 config / 示例数据确实打进了包。
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: 干净 venv 安装包
+        run: |
+          python -m venv .venv-pkg
+          .venv-pkg/bin/python -m pip install --upgrade pip
+          .venv-pkg/bin/python -m pip install .
+      - name: 包内资源自检 + 换目录跑通
+        run: |
+          PKG=$(.venv-pkg/bin/python -c "import factory_ontology,os;print(os.path.dirname(factory_ontology.__file__))")
+          test -f "$PKG/run.py"
+          test -f "$PKG/config/ontology_schema.json"
+          test -f "$PKG/config/lexicon_valve.json"
+          test -f "$PKG/data_valve/valve_products.csv"
+          CLI="$GITHUB_WORKSPACE/.venv-pkg/bin/factory-ontology"
+          mkdir -p /tmp/fo-install-check && cd /tmp/fo-install-check
+          "$CLI" setup-schema "$PKG/data_valve" "$PKG/config/ontology_schema.json" valve
+          "$CLI" ask "一共有多少种阀门产品"
+
+  external-qa:
+    # 外部问法题集公开基准（2026-12-15 任务四）：题集与脚本解耦；
+    # 每次 PR 自动跑，新增一行 JSONL 即可加题，golden 算法不许改。
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: codes
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: 跑外部问法题集 + 结构化结果
+        run: |
+          python -c "import food_demo; food_demo._build_kb()"
+          python -c "import valve_demo; valve_demo.build()"
+          python ../scripts/eval_qa_external.py --results ../scripts/external_results.json | tail -8
+      - name: 四项数字分列校验（不与自生成集混算）
+        run: |
+          python -c "
+import json
+d=json.load(open('../scripts/external_results.json',encoding='utf-8'))
+t=d['total']
+assert set(['hit','miss','wrong','fabricate','refuse_ok','answerable','noans','total']) <= set(t), t
+assert t['hit']+t['miss']+t['wrong'] == t['answerable'], t
+assert t['refuse_ok']+t['fabricate'] == t['noans'], t
+assert '331' not in str(t) and d['scope_note']
+print('EXTERNAL QA OK', t)
+"
