@@ -204,13 +204,13 @@ jobs:
           python ../scripts/eval_qa_external.py --results ../scripts/external_results.json | tail -8
       - name: 四项数字分列校验（不与自生成集混算）
         run: |
-          python -c "
-import json
-d=json.load(open('../scripts/external_results.json',encoding='utf-8'))
-t=d['total']
-assert set(['hit','miss','wrong','fabricate','refuse_ok','answerable','noans','total']) <= set(t), t
-assert t['hit']+t['miss']+t['wrong'] == t['answerable'], t
-assert t['refuse_ok']+t['fabricate'] == t['noans'], t
-assert '331' not in str(t) and d['scope_note']
-print('EXTERNAL QA OK', t)
-"
+          python - <<'PY'
+          import json
+          d=json.load(open('../scripts/external_results.json',encoding='utf-8'))
+          t=d['total']
+          assert set(['hit','miss','wrong','fabricate','refuse_ok','answerable','noans','total']) <= set(t), t
+          assert t['hit']+t['miss']+t['wrong'] == t['answerable'], t
+          assert t['refuse_ok']+t['fabricate'] == t['noans'], t
+          assert '331' not in str(t) and d['scope_note']
+          print('EXTERNAL QA OK', t)
+          PY
