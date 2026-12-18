@@ -31,8 +31,11 @@ import sys
 import os
 import re
 import json
+import logging
 import threading
 from collections import defaultdict
+
+logger = logging.getLogger(__name__)
 
 # 词典数据收敛到 lexicon.py 唯一数据源（P1-7），仅持有只读引用，消除跨文件重复漂移。
 from lexicon import (get_attr_cn_aliases, get_common_zh_status, get_entity_cn2uri,
@@ -176,7 +179,8 @@ def load_dict(path, industry=None):
             industry = industry_for_kb(kb)
         D = merge_industrial_dict(D, industry=industry)
     except Exception:
-        pass  # 公共层缺失/损坏时降级为纯 KB 词典，不影响原功能
+        # 公共层缺失/损坏时降级为纯 KB 词典，不影响原功能；留 debug 便于排查词典异常
+        logger.debug("公共词典合并失败，降级为纯 KB 词典", exc_info=True)
     return D
 
 

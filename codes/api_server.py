@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""api_server.py — 食品企业知识库 REST API
+"""api_server.py — 工厂知识库 REST API
 
 在已验证的 factory-ontology 之上提供 REST 接口，是 APP / 语音 / Web 的统一入口：
 - 规则问答（ontology_qa_v3，确定性）
@@ -329,8 +329,8 @@ def _warm_embedding():
         note_swallow("_warm_embedding", e)
         pass  # 预热失败静默, 不阻塞服务启动
 
-app = FastAPI(title="食品企业知识库 API", version=APP_VERSION,
-              description="本体驱动的食品企业问答 + 溯源检索（中小型食品企业场景）")
+app = FastAPI(title="工厂知识库 API", version=APP_VERSION,
+              description=f"本体驱动的企业问答 + 溯源检索（当前知识库: {KB_NAME}）")
 
 # ── 托管移动端食品溯源 APP（与 API 同源，一套部署） ──
 FOOD_APP_HTML = os.path.join(os.path.dirname(ROOT), "web", "food_app", "index.html")

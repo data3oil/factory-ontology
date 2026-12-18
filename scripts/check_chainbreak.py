@@ -49,6 +49,7 @@ import argparse
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 API_SERVER = os.path.join(ROOT, "codes", "api_server.py")
 WEB_DIR = os.path.join(ROOT, "web")
+ALLOWLIST = os.path.join(ROOT, "scripts", "route_allowlist.txt")
 SKIP_DIRS = {"node_modules", ".git", "dist", "__pycache__"}
 
 ROUTE_RE = re.compile(r'@app\.(get|post|put|delete|patch)\(\s*"([^"]+)"')
@@ -95,6 +96,23 @@ def _read(path):
             return fh.read()
     except OSError:
         return ""
+
+
+def load_allowlist():
+    """已登记的 API-only / 运维路由：有后端路由但明确不做界面。
+
+    与 check_route_reachability.py 共用同一份 scripts/route_allowlist.txt。
+    这里不让它算断链——否则每次都报同一批"已知没入口"，真断链就淹在噪音里。
+    新路由若没登记，仍按断链报警（这正是要守住的那条线）。
+    """
+    out = {}
+    for ln in _read(ALLOWLIST).splitlines():
+        ln = ln.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        parts = ln.split(None, 1)
+        out[norm(parts[0])] = parts[1].strip() if len(parts) > 1 else ""
+    return out
 
 
 def _web_files(exclude_server=False):
@@ -179,6 +197,7 @@ def main():
     ont_funcs = parse_ontology_funcs()
     bff_routes, bff_order = parse_bff_routes()
     fe_paths = parse_frontend_paths()
+    allow = load_allowlist()
 
     bff_targets = {}
     for fn, paths in ont_funcs.items():
@@ -230,6 +249,8 @@ def main():
             status = "经BFF(SPA)"
         elif bff_hits:
             status = "仅BFF转发"
+        elif any(path_match(k, npath) for k in allow):
+            status = "API-only(已登记)"
         else:
             status = "断链"
 
@@ -240,11 +261,14 @@ def main():
             half.append((method, path, fwd_funcs))
 
     ok = [r for r in rows if r[2] in ("页面直连", "经BFF(SPA)")]
+    api_only = [r for r in rows if r[2] == "API-only(已登记)"]
     print("-" * 76)
-    print(f"[汇总] 有前端入口: {len(ok)}   仅BFF转发(半链): {len(half)}   断链: {len(broken)}")
+    print(f"[汇总] 有前端入口: {len(ok)}   仅BFF转发(半链): {len(half)}   "
+          f"API-only(已登记): {len(api_only)}   断链: {len(broken)}")
     print("-" * 76)
     for method, path, status, page_hits, fwd_funcs, spa_hits in rows:
-        mark = {"页面直连": "OK", "经BFF(SPA)": "OK", "仅BFF转发": "~~", "断链": "XX"}[status]
+        mark = {"页面直连": "OK", "经BFF(SPA)": "OK", "仅BFF转发": "~~",
+                "API-only(已登记)": "API", "断链": "XX"}[status]
         print(f"[{mark}] {method:4s} {path:38s} {status}")
         if page_hits:
             print(f"        证据(页面): {', '.join(page_hits)}")
@@ -253,6 +277,9 @@ def main():
         if spa_hits:
             br, src = spa_hits[0]
             print(f"        证据(SPA) : BFF {br} <- {', '.join(src)}")
+        if status == "API-only(已登记)":
+            why = next((v for k, v in allow.items() if path_match(k, norm(path))), "")
+            print(f"        登记理由: {why}")
 
     print()
     print("-" * 76)
@@ -286,6 +313,7 @@ def main():
                       "forward_funcs": ff, "spa_evidence": [x[0] for x in sb]}
                      for m, p, s, ph, ff, sb in rows],
             "broken": [{"method": m, "path": p} for m, p in broken],
+            "api_only": [{"method": m, "path": p} for m, p, s, *_ in rows if s == "API-only(已登记)"],
             "half_chain": [{"method": m, "path": p, "funcs": ff} for m, p, ff in half],
             "reverse_breaks": [{"path": p, "funcs": f} for p, f in reverse_breaks],
         }

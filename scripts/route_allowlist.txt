@@ -13,3 +13,36 @@
 # —— 非结构化文档入库：实施期灌文档，走 CLI/运维脚本，界面不设入口 ——
 /api/admin/doc/ingest   文档入库（实施期上传工艺文件/检修记录建索引，需 admin key，由脚本调用）
 /api/admin/doc/list    文档入库列表（运维核对已入库文档，需 admin key，由脚本调用）
+# —— 健康检查 / 版本 / 指标：监控探针与外部运维，非界面功能 ——
+/health    存活探针（Docker/K8s 健康检查，非界面功能）
+/metrics   请求计数指标（Prometheus 抓取，非界面功能）
+/api/version   版本查询（部署核对/运维脚本，非界面功能）
+/api/kb/active 当前激活 KB 读写（切库由管理脚本调用，界面另有状态展示）
+/api/admin/kbs  KB 注册表查询（管理脚本用，界面经 /api/kbs）
+/api/admin/rebuild  本体重建（运维触发，需 admin key，界面另有入口语义）
+/api/admin/sync     数据同步（运维触发，需 admin key）
+/api/kbs            KB 列表（CLI/脚本查询，界面走 BFF 封装）
+# —— 鉴权与令牌：HTTP 头/CLI 使用，非界面交互 ——
+/api/auth/token    取令牌（CLI/脚本用）
+/api/auth/refresh  令牌刷新（客户端自动调用）
+/api/auth/revoke   令牌吊销（运维用，需 admin key）
+/api/auth/ban      用户禁用（运维用，需 admin key）
+/api/auth/unban    用户解禁（运维用，需 admin key）
+/api/auth/state    鉴权状态（运维核对）
+/api/auth/whoami   当前身份（客户端自动调用）
+/api/auth/sso/status  SSO 配置状态（运维核对）
+# —— 审计链：合规导出，走运维脚本，界面不设入口 ——
+/api/audit/chain      哈希链审计账本查询（合规核对用，需 key）
+/api/audit/decisions  审计决策查询（合规核对用，需 key）
+/api/audit/export     审计导出（合规交付包生成，需 key）
+# —— 证据链：API-only 诊断接口，供脚本/外部系统调用 ——
+/api/evidence/search  证据检索（脚本/外部系统集成用，需 key）
+/api/evidence/status  证据索引状态（运维核对，需 key）
+/api/evidence/verdict 证据判定诊断（外部系统用，需 key）
+# —— 编排 / 导出 / 溯源：API-only，供 FDE 与外部系统集成 ——
+/api/flows         流程编排列表（编排能力经 CLI/外部系统调用）
+/api/flows/presets 流程预设（同上）
+/api/export/reverse      反向导出（交付包生成，需 key）
+/api/industry/export     行业数据导出（交付/迁移用，需 key）
+/api/trace/forward       正向溯源（外部系统/MCP 用，界面走 /api/trace/* 其它端点）
+/api/ontology/graph-svg  本体图 SVG（文档/报告生成，include_in_schema=False）
