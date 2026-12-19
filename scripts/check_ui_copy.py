@@ -6,7 +6,9 @@
 
 判据：
 1. web/src 与 api_server.py 的界面字符串里不允许 emoji（箭头 ✓ ✗ 等符号不算）；
-2. 登录页必须含品牌行「北京三油科技」+「Apache-2.0」+ 版权年；
+2. 登录页必须含品牌行 +「Apache-2.0」+ 版权署名。品牌行不钉死某家企业名：
+   开源版对外署名是 factory-ontology contributors（G8 企业主体下沉基座后，
+   具体企业名由登录用户 enterpriseName 注入，界面不再硬编码甲方名）；
 3. 8000 落地页必须含「进入知识问答界面」入口与 /docs 链接。
 """
 import io
@@ -54,12 +56,18 @@ def main():
             fails.append("%s:%d 出现 emoji %r" % (rel, line, m.group(0)))
 
     # 2. 登录页品牌与许可行
+    # 品牌行不钉死企业名：具体企业名由登录用户 enterpriseName 注入，
+    # 开源版对外署名是 factory-ontology contributors。只校验品牌行存在 +
+    # 许可（Apache-2.0）+ 版权年（© 2026）+ 版权样式，且不得出现硬编码甲方名。
     app = read("web/src/App.svelte")
-    for must in ("北京三油科技", "Apache-2.0", "© 2026"):
+    for must in ("login-brand", "Apache-2.0", "© 2026"):
         if must not in app:
             fails.append("登录页缺少「%s」" % must)
     if "login-legal" not in app:
         fails.append("登录页缺少版权行样式 .login-legal")
+    for banned in ("北京三油科技", "三油科技", "data3oil.com"):
+        if banned in app:
+            fails.append("登录页仍有硬编码企业名「%s」" % banned)
 
     # 3. 8000 落地页入口
     api = read("codes/api_server.py")
