@@ -50,6 +50,7 @@ jobs:
           python scripts/check_silent_except.py
           python scripts/check_ui_copy.py
           python scripts/check_mcp_contract.py
+          python scripts/check_mcp_safety.py
 
       - name: 运行单测(数据加载/本体生成/规则问答/GraphRAG)
         run: |

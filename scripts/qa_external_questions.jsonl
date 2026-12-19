@@ -29,3 +29,71 @@
 {"kb": "food", "question": "速冻隧道这一台设备功率多大？", "type": "cell", "golden_rule": {"op": "cell", "table": "food_equipment", "key": "device_name", "key_val": "速冻隧道-1", "col": "power_kw"}, "source": "人工按真实台账改写（2026-11-13 外部问法集）"}
 {"kb": "food", "question": "这个月的客户投诉有几起？", "type": "no_answer", "golden_rule": {"op": "none"}, "source": "人工按真实台账改写（2026-11-13 外部问法集）"}
 {"kb": "food", "question": "冷链运输车的车牌号是多少？", "type": "no_answer", "golden_rule": {"op": "none"}, "source": "人工按真实台账改写（2026-11-13 外部问法集）"}
+{"kb": "valve", "question": "质检记录一共存了多少条？", "type": "count", "golden_rule": {"op": "count", "table": "valve_qc"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "生产批次表里有几批货？", "type": "count", "golden_rule": {"op": "count", "table": "valve_batches"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "批次和原料的对应关系记了多少条？", "type": "count", "golden_rule": {"op": "count", "table": "valve_batch_ingredient"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "设备台账一共登记了几台设备？", "type": "count", "golden_rule": {"op": "count", "table": "valve_equipment"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "客户名单上有多少家客户？", "type": "count", "golden_rule": {"op": "count", "table": "valve_customers"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "原料表里有多少条入库记录？", "type": "count", "golden_rule": {"op": "count", "table": "valve_raw_materials"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "产品目录里有几款阀门？", "type": "count", "golden_rule": {"op": "count", "table": "valve_products"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "球阀产品有几款？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_products", "col": "type", "val": "球阀"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "闸阀产品有几款？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_products", "col": "type", "val": "闸阀"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "PN16 压力等级的产品有几个？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_products", "col": "pressure_grade", "val": "PN16"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "法兰连接的产品有几款？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_products", "col": "connection", "val": "法兰"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "维护中的设备有几台？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_equipment", "col": "status", "val": "维护中"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "待机的设备有几台？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_equipment", "col": "status", "val": "待机"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "机加设备有几台？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_equipment", "col": "device_type", "val": "机加设备"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "试压设备有几台？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_equipment", "col": "device_type", "val": "试压设备"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "机加车间有几台设备？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_equipment", "col": "workshop", "val": "机加车间"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "检测车间有几台设备？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_equipment", "col": "workshop", "val": "检测车间"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "华东地区的客户有几家？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_customers", "col": "region", "val": "华东"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "石化行业的客户有几家？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_customers", "col": "industry", "val": "石化"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "A 级信用客户有几家？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_customers", "col": "credit_level", "val": "A"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "B 级信用客户有几家？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_customers", "col": "credit_level", "val": "B"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "合格原料有几批？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_raw_materials", "col": "qc_result", "val": "合格"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "不合格原料有几批？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "valve_raw_materials", "col": "qc_result", "val": "不合格"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "产品有哪几种压力等级？", "type": "set", "golden_rule": {"op": "set", "table": "valve_products", "col": "pressure_grade"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "产品有哪几种连接方式？", "type": "set", "golden_rule": {"op": "set", "table": "valve_products", "col": "connection"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "客户覆盖哪些行业？", "type": "set", "golden_rule": {"op": "set", "table": "valve_customers", "col": "industry"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "批次有哪几种状态？", "type": "set", "golden_rule": {"op": "set", "table": "valve_batches", "col": "status"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "原料来自几家不同的供应商？", "type": "n_distinct", "golden_rule": {"op": "n_distinct", "table": "valve_raw_materials", "col": "supplier"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "客户分布在几个不同的行业？", "type": "n_distinct", "golden_rule": {"op": "n_distinct", "table": "valve_customers", "col": "industry"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "产品里口径最大的是多少毫米？", "type": "max_val", "golden_rule": {"op": "max_val", "table": "valve_products", "col": "size_mm"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "设备里功率最大的是多少千瓦？", "type": "max_val", "golden_rule": {"op": "max_val", "table": "valve_equipment", "col": "power_kw"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "产品最低报价是多少？", "type": "min_val", "golden_rule": {"op": "min_val", "table": "valve_products", "col": "price"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "设备里功率最小的是多少千瓦？", "type": "min_val", "golden_rule": {"op": "min_val", "table": "valve_equipment", "col": "power_kw"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "所有原料库存加起来有多少？", "type": "sum_val", "golden_rule": {"op": "sum_val", "table": "valve_raw_materials", "col": "stock"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "哪一款产品口径最大？", "type": "label_max", "golden_rule": {"op": "label_max", "table": "valve_products", "col": "size_mm", "label": "model_code"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "valve", "question": "华北地区的客户叫什么名字？", "type": "label_where", "golden_rule": {"op": "label_where", "table": "valve_customers", "col": "region", "val": "华北", "label": "customer_name"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "产品目录一共几款产品？", "type": "count", "golden_rule": {"op": "count", "table": "food_products"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "生产批次一共多少个？", "type": "count", "golden_rule": {"op": "count", "table": "food_batches"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "质检单一共多少张？", "type": "count", "golden_rule": {"op": "count", "table": "food_qc"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "设备台账一共几台设备？", "type": "count", "golden_rule": {"op": "count", "table": "food_equipment"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "原料入库一共多少条记录？", "type": "count", "golden_rule": {"op": "count", "table": "food_raw_materials"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "乳制品有几款？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "food_products", "col": "category", "val": "乳制品"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "烘焙食品有几款？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "food_products", "col": "category", "val": "烘焙食品"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "速冻食品有几款？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "food_products", "col": "category", "val": "速冻食品"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "正在运行的批次有几个？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "food_batches", "col": "status", "val": "running"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "已经停掉的批次有几个？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "food_batches", "col": "status", "val": "stopped"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "一班生产的批次有几个？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "food_batches", "col": "team", "val": "一班"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "二班生产的批次有几个？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "food_batches", "col": "team", "val": "二班"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "乳品车间有几台设备？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "food_equipment", "col": "workshop", "val": "乳品车间"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "运行中的设备有几台？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "food_equipment", "col": "status", "val": "running"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "质检合格的单子有几张？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "food_qc", "col": "result", "val": "合格"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "质检不合格的原料有几批？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "food_raw_materials", "col": "qc_result", "val": "不合格"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "状态是 running 的原料有几批？", "type": "count_where", "golden_rule": {"op": "count_where", "table": "food_raw_materials", "col": "status", "val": "running"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "产品分哪几个门类？", "type": "set", "golden_rule": {"op": "set", "table": "food_products", "col": "category"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "产品有哪几种储存方式？", "type": "set", "golden_rule": {"op": "set", "table": "food_products", "col": "storage"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "设备有哪几种类型？", "type": "set", "golden_rule": {"op": "set", "table": "food_equipment", "col": "device_type"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "质检都查了哪些项目？", "type": "set", "golden_rule": {"op": "set", "table": "food_qc", "col": "check_item"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "原料来自几家不同的供应商？", "type": "n_distinct", "golden_rule": {"op": "n_distinct", "table": "food_raw_materials", "col": "supplier"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "产品覆盖几个不同的品类？", "type": "n_distinct", "golden_rule": {"op": "n_distinct", "table": "food_products", "col": "category"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "保质期最长的是多少天？", "type": "max_val", "golden_rule": {"op": "max_val", "table": "food_products", "col": "expiry_days"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "单批产量最高是多少？", "type": "max_val", "golden_rule": {"op": "max_val", "table": "food_batches", "col": "quantity"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "原料库存最低是多少？", "type": "min_val", "golden_rule": {"op": "min_val", "table": "food_raw_materials", "col": "stock_qty"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "设备功率最小是多少千瓦？", "type": "min_val", "golden_rule": {"op": "min_val", "table": "food_equipment", "col": "power_kw"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "所有批次产量加起来是多少？", "type": "sum_val", "golden_rule": {"op": "sum_val", "table": "food_batches", "col": "quantity"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "所有设备功率加起来是多少千瓦？", "type": "sum_val", "golden_rule": {"op": "sum_val", "table": "food_equipment", "col": "power_kw"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "全麦面包的保质期是几天？", "type": "cell", "golden_rule": {"op": "cell", "table": "food_products", "key": "product_name", "key_val": "全麦面包", "col": "expiry_days"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "手工水饺卖多少钱？", "type": "cell", "golden_rule": {"op": "cell", "table": "food_products", "key": "product_name", "key_val": "手工水饺", "col": "price"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
+{"kb": "food", "question": "RM010 这批猪肉馅库存多少？", "type": "cell", "golden_rule": {"op": "cell", "table": "food_raw_materials", "key": "id", "key_val": "RM010", "col": "stock_qty"}, "source": "人工按真实台账改写（2026-12-19 外部问法集扩容）"}
