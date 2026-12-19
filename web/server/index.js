@@ -188,6 +188,22 @@ const server = createServer(async (req, res) => {
     res.writeHead(code, { 'Content-Type': 'application/json;charset=utf-8' });
     res.end(JSON.stringify(obj));
   };
+  // 租户边界（G1）：非管理员只能访问绑定自己的 kb；请求显式带别家 kb 一律 403，不静默改写
+  function kbAllowed(user, kb) {
+    const k = String(kb == null ? '' : kb).trim();
+    if (!k || !user) return true;
+    return isAdmin(user) || k === (user.kb || '');
+  }
+  // 读 JSON body 并统一做 kb 归属校验：越界时直接回 403 并返回 null（调用方 `if (!body) return;`）
+  async function bodyJson(req, max = 2 * 1024 * 1024) {
+    const raw = await readBody(req, max);
+    const b = JSON.parse(raw || '{}');
+    if (b && typeof b === 'object' && b.kb !== undefined && !kbAllowed(req.user, b.kb)) {
+      writeErr(403, { ok: false, error: '无权访问该知识库', forbidden: true });
+      return null;
+    }
+    return b;
+  }
 
   // ── 建模幂等：本体已生成且比数据新，就不重建 ──
 // 现场动作是"建一次、确认、之后一直用"，刷新或重复保存不该再花十几秒重跑建模。
@@ -211,8 +227,13 @@ function ontologyFresh(dir, kb) {
 
 // ── API: 用户登录 ──
   if (req.method === 'POST' && url === '/api/auth/login') {
+    // 统一身份下沉基座（G1）：本地口令登录默认 fail-closed，只认基座授权码 /?code=
+    if (process.env.FO_ALLOW_LOCAL_LOGIN !== '1') {
+      writeErr(410, { ok: false, error: '本地口令登录已停用：请通过基座统一身份进入（/ui/app/ontology）' });
+      return;
+    }
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { username, password } = body;
       if (!username || !password) { writeErr(400, { ok: false, error: '用户名和密码必填' }); return; }
       const result = authLogin(username, password);
@@ -225,8 +246,13 @@ function ontologyFresh(dir, kb) {
 
   // ── API: 企业用户注册（新建企业 → 引导 onboarding）──
   if (req.method === 'POST' && url === '/api/auth/register') {
+    // 自助注册开企业空间 = 跳过基座统一身份另建账号，G1 默认停用
+    if (process.env.FO_ALLOW_REGISTER !== '1') {
+      writeErr(410, { ok: false, error: '自助注册已停用：账号由基座统一身份提供（/ui/app/ontology）' });
+      return;
+    }
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { username, password, enterpriseName, logo, industry } = body;
       // 自助注册 = 新建一个企业空间，注册人即该空间的管理员。
       // 若沿用 roleForNewUser（机器上已有种子用户时会给 member），注册者会在引导最后一步
@@ -300,7 +326,7 @@ function ontologyFresh(dir, kb) {
   if (req.method === 'POST' && url === '/api/auth/users/role') {
     const meAdm = requireAdmin(); if (!meAdm) return;
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const target = String(body.username || '').trim();
       if (!target) { writeErr(400, { ok: false, error: '用户名必填' }); return; }
       // 不许改自己：否则唯一管理员把自己降级就把企业锁死了
@@ -316,7 +342,7 @@ function ontologyFresh(dir, kb) {
   if (req.method === 'POST' && url === '/api/auth/users/create') {
     const meAdm = requireAdmin(); if (!meAdm) return;
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const username = String(body.username || '').trim();
       const password = String(body.password || '');
       if (!username || !password) { writeErr(400, { ok: false, error: '用户名和密码都要填' }); return; }
@@ -417,8 +443,14 @@ function ontologyFresh(dir, kb) {
 
   // ═══ 鉴权门禁：以下全部业务端点需登录 ═══
   const isAuthPath = url.startsWith('/api/auth/');
-  if (!isAuthPath && (url.startsWith('/api/ontology/') || url.startsWith('/api/enterprise/') || url === '/api/enterprise' || url.startsWith('/api/eval/') || url.startsWith('/api/standard/'))) {
+  if (!isAuthPath && (url.startsWith('/api/ontology/') || url.startsWith('/api/enterprise/') || url === '/api/enterprise' || url.startsWith('/api/eval/') || url.startsWith('/api/standard/') || url.startsWith('/api/evidence/'))) {
     const user = requireAuth(); if (!user) return;
+    // 查询参数显式带 kb 时校验归属：非管理员只能问自己的 kb
+    const _qkb = new URL(req.url, 'http://x').searchParams.get('kb');
+    if (_qkb && !kbAllowed(user, _qkb)) {
+      writeErr(403, { ok: false, error: '无权访问该知识库', forbidden: true });
+      return;
+    }
     // 单企业收敛：把当前登录用户的 kb 设为会话默认激活（各功能跟随该企业本体）
     if (user.kb) { try { setCurrentKb(user.kb); } catch (e) { /* 忽略 */ } }
     req.user = user;
@@ -437,6 +469,13 @@ function ontologyFresh(dir, kb) {
       const opts = { method: req.method, headers };
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         const body = await readBody(req);
+        try {
+          const jb = body ? JSON.parse(body) : null;
+          if (jb && jb.kb !== undefined && !kbAllowed(req.user, jb.kb)) {
+            writeErr(403, { ok: false, error: '无权访问该知识库', forbidden: true });
+            return;
+          }
+        } catch (e) { /* 非 JSON body 不做 kb 校验 */ }
         if (body) opts.body = body;
       }
       const resp = await fetch(cfg.url + url + qs, opts);
@@ -455,7 +494,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 企业设置（读/存）—— 改为按当前登录企业用户返回（单企业唯一性）──
   if (req.method === 'POST' && url === '/api/ontology/setup') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { csvName, csvContent, kb } = body;
       if (!csvName || typeof csvContent !== 'string') {
         res.writeHead(400, { 'Content-Type': 'application/json;charset=utf-8' });
@@ -476,7 +515,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 多文件统一建模 ──
   if (req.method === 'POST' && url === '/api/ontology/setup-multi') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { files, kb } = body;
       if (!Array.isArray(files) || files.length === 0) {
         res.writeHead(400, { 'Content-Type': 'application/json;charset=utf-8' });
@@ -496,7 +535,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 数据库接入建模（本地局域网场景）──
   if (req.method === 'POST' && url === '/api/ontology/db-setup') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { db_type, host, port, user, password, database, tables } = body;
       const cfg = { db_type, host, port, user, password, database, tables };
       const result = await dbSetup(cfg);
@@ -512,7 +551,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 问答 ──
   if (req.method === 'POST' && url === '/api/ontology/ask') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { question, kb } = body;
       if (!question || typeof question !== 'string') {
         res.writeHead(400, { 'Content-Type': 'application/json;charset=utf-8' });
@@ -536,19 +575,21 @@ function ontologyFresh(dir, kb) {
   // SPA fallback 拿到 index.html（HTTP 200），面板只能报"解析失败"——功能等于不存在。
   if (url === '/api/axioms' || url === '/api/axioms/seed' || url === '/api/axioms/reason') {
     const user = requireAuth(); if (!user) return;
+    req.user = user;
     try {
       let result = { ok: false, error: '不支持的请求方法' };
       if (url === '/api/axioms' && req.method === 'GET') {
         const kb = new URL(req.url, 'http://x').searchParams.get('kb') || '';
+        if (!kbAllowed(user, kb)) { writeErr(403, { ok: false, error: '无权访问该知识库', forbidden: true }); return; }
         result = await axiomsGet(kb);
       } else if (url === '/api/axioms' && req.method === 'PUT') {
-        const body = JSON.parse((await readBody(req)) || '{}');
+        const body = await bodyJson(req); if (!body) return;
         result = await axiomsSave(body.kb || '', body.axioms || {});
       } else if (url === '/api/axioms/seed' && req.method === 'POST') {
-        const body = JSON.parse((await readBody(req)) || '{}');
+        const body = await bodyJson(req); if (!body) return;
         result = await axiomsSeed(body.kb || '');
       } else if (url === '/api/axioms/reason' && req.method === 'POST') {
-        const body = JSON.parse((await readBody(req)) || '{}');
+        const body = await bodyJson(req); if (!body) return;
         result = await axiomsReason(body.kb || '');
       } else {
         writeErr(405, { ok: false, error: '方法不允许' });
@@ -635,7 +676,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 外部本体对齐（Turtle/JSON-LD 文本 → 与 schema 的同名类匹配报告）──
   if (req.method === 'POST' && url === '/api/ontology/standard-import-align') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const content = (body && body.content) || '';
       const result = await standardImportAlign(content);
       res.writeHead(result.ok ? 200 : 500,
@@ -705,7 +746,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 工厂词典导入（转发后端 POST /api/kb/:kb/lexicon/import）──
   if (req.method === 'POST' && url === '/api/ontology/lexicon-import') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { kb, content, mode, dry_run: dryRun } = body;
       if (!kb || typeof kb !== 'string') {
         res.writeHead(400, { 'Content-Type': 'application/json;charset=utf-8' });
@@ -752,7 +793,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 吸收企业词典 → 候选池/行业层（转发后端 /api/industry/absorb）──
   if (req.method === 'POST' && url === '/api/ontology/industry-absorb') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { lexicon, industry, threshold } = body;
       if (!lexicon || typeof lexicon !== 'string') {
         res.writeHead(400, { 'Content-Type': 'application/json;charset=utf-8' });
@@ -830,7 +871,7 @@ function ontologyFresh(dir, kb) {
   // 联动更新到新行业 kb，问答/看板/资产全部跟随。行业名用 kbs.json 注册表全量动态解析。
   if (req.method === 'POST' && url === '/api/ontology/enterprise') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const user = req.user;
       const patch = { enterpriseName: body.name, logo: body.logo, industry: body.industry };
       let ind = null;
@@ -876,7 +917,7 @@ function ontologyFresh(dir, kb) {
   // body: {industry} 行业名（kbs.json 全量解析）→ 自动用该行业数据建模并联动 kb。
   if (req.method === 'POST' && url === '/api/ontology/industry-switch') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const user = req.user;
       const industry = String(body.industry || '').trim();
       if (!industry) { writeErr(400, { ok: false, error: 'industry 必填' }); return; }
@@ -923,7 +964,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 引导 onboarding 完成（确认企业 + 选行业 + 建本体后标记已配置解锁功能）──
   if (req.method === 'POST' && url === '/api/enterprise/onboard') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const user = req.user;
       if (!canManageEnterprise(user)) { writeErr(403, { ok: false, error: '需要管理员权限', forbidden: true }); return; }
       const upd = updateUser(user.username, {
@@ -957,7 +998,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 切换当前激活 kb(多租户) ──
   if (req.method === 'POST' && url === '/api/ontology/kb') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const kb = String(body.kb || '').trim();
       if (!kb) {
         res.writeHead(400, { 'Content-Type': 'application/json;charset=utf-8' });
@@ -1009,7 +1050,7 @@ function ontologyFresh(dir, kb) {
   }
   if (url === '/api/ontology/model' && req.method === 'POST') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const result = await setModel(body.key);
       res.writeHead(result.ok ? 200 : 500, { 'Content-Type': 'application/json;charset=utf-8' });
       res.end(JSON.stringify(result));
@@ -1034,7 +1075,7 @@ function ontologyFresh(dir, kb) {
   }
   if (url === '/api/ontology/models' && req.method === 'POST') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const result = await saveModels(body);
       res.writeHead(result.ok ? 200 : 500, { 'Content-Type': 'application/json;charset=utf-8' });
       res.end(JSON.stringify(result));
@@ -1048,7 +1089,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 智能分析（统计+洞察，前端画图+报告）──
   if (req.method === 'POST' && url === '/api/ontology/analyze') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { question, kb } = body;
       if (!question || typeof question !== 'string') {
         res.writeHead(400, { 'Content-Type': 'application/json;charset=utf-8' });
@@ -1155,7 +1196,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 隔离评测（转发后端 POST /api/eval/isolate，自定义问题集逐题作答）──
   if (req.method === 'POST' && url === '/api/ontology/eval-isolate') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { kb, questions } = body;
       const result = await evalIsolate(kb, questions);
       res.writeHead(result.ok ? 200 : 500, { 'Content-Type': 'application/json;charset=utf-8', 'Cache-Control': 'no-cache, no-store, must-revalidate' });
@@ -1204,7 +1245,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 知识库删除文档（转发后端 /api/knowledge/delete）──
   if (req.method === 'POST' && url === '/api/ontology/knowledge-delete') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { kb, doc_id } = body;
       if (!kb || !doc_id) {
         res.writeHead(400, { 'Content-Type': 'application/json;charset=utf-8' });
@@ -1224,7 +1265,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 知识库检索（转发后端 /api/knowledge/query，供查看文档切块）──
   if (req.method === 'POST' && url === '/api/ontology/knowledge-query') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { kb, q, top_k } = body;
       if (!q) {
         res.writeHead(400, { 'Content-Type': 'application/json;charset=utf-8' });
@@ -1258,7 +1299,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 资产快照（转发后端 /api/assets/snapshot）──
   if (req.method === 'POST' && url === '/api/ontology/assets-snapshot') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { kb, changelog } = body;
       if (!kb || typeof kb !== 'string') {
         res.writeHead(400, { 'Content-Type': 'application/json;charset=utf-8' });
@@ -1278,7 +1319,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 资产回滚（转发后端 /api/assets/rollback）──
   if (req.method === 'POST' && url === '/api/ontology/assets-rollback') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { kb, version } = body;
       if (!kb || typeof kb !== 'string' || !version || typeof version !== 'string') {
         res.writeHead(400, { 'Content-Type': 'application/json;charset=utf-8' });
@@ -1298,7 +1339,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 自助建模 · AI 建议（转发后端 /api/ontology/suggest，只读预览不落盘）──
   if (req.method === 'POST' && url === '/api/ontology/suggest') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const { kb, data_dir } = body;
       if (!kb || typeof kb !== 'string') {
         res.writeHead(400, { 'Content-Type': 'application/json;charset=utf-8' });
@@ -1319,7 +1360,7 @@ function ontologyFresh(dir, kb) {
   // body 上限放宽：人工编辑后的完整 schema（含全部实体属性）可能较大
   if (req.method === 'POST' && url === '/api/ontology/confirm') {
     try {
-      const body = JSON.parse((await readBody(req, 8 * 1024 * 1024)) || '{}');
+      const body = await bodyJson(req, 8 * 1024 * 1024); if (!body) return;
       const { kb, schema, data_dir, hierarchy_confirmed, extensions_confirmed } = body;
       if (!kb || typeof kb !== 'string') {
         res.writeHead(400, { 'Content-Type': 'application/json;charset=utf-8' });
@@ -1361,7 +1402,7 @@ function ontologyFresh(dir, kb) {
   // ── API: 自助建模 · 选中目录校验（存在/可读/含csv/占用冲突/危险路径/外部目录）──
   if (req.method === 'POST' && url === '/api/ontology/selfmodel/validate') {
     try {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await bodyJson(req); if (!body) return;
       const result = validateDataDir(body.kb, body.dir);
       res.writeHead(result.ok ? 200 : 400, { 'Content-Type': 'application/json;charset=utf-8', 'Cache-Control': 'no-cache, no-store, must-revalidate' });
       res.end(JSON.stringify(result));

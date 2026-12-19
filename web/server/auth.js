@@ -12,14 +12,15 @@ import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // 用户存储文件（web/users.json，相对 web/server -> ../users.json）
-const USERS_FILE = join(__dirname, '..', 'users.json');
+// 存储路径可用环境变量覆盖（探针/临时实例用副本，不碰生产 users/sessions）
+const USERS_FILE = process.env.FO_USERS_FILE || join(__dirname, '..', 'users.json');
 
 // 会话有效期（毫秒），默认 12 小时
 const SESSION_TTL = 12 * 3600 * 1000;
 
 // 内存会话表：token -> {username, expires}
 // 同时持久化到 SESSIONS_FILE，node server 重启后仍能恢复登录（根治"重启即掉线"）。
-const SESSIONS_FILE = join(__dirname, '..', 'sessions.json');
+const SESSIONS_FILE = process.env.FO_SESSIONS_FILE || join(__dirname, '..', 'sessions.json');
 let sessions = new Map();
 
 /** 加载持久化会话（启动时恢复；清掉已过期项）。 */
