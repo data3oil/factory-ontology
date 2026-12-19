@@ -19,7 +19,8 @@ import re
 import time
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-CONFIG_DIR = os.path.join(_HERE, "config")
+# 默认仍是 codes/config；验收探针用 FO_EVOLVE_CONFIG_DIR 指向临时副本，不碰真实词典/演进状态。
+CONFIG_DIR = os.environ.get("FO_EVOLVE_CONFIG_DIR") or os.path.join(_HERE, "config")
 KBS_PATH = os.path.join(CONFIG_DIR, "kbs.json")
 
 _PENDING = "pending"
@@ -464,8 +465,8 @@ import datetime as _dt
 
 
 def _evolve_nodes_path(kb):
-    """演化节点文件路径：config/evolve_nodes_<kb>.json"""
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config', 'evolve_nodes_%s.json' % kb)
+    """演化节点文件路径：config/evolve_nodes_<kb>.json（与词典/演进状态同一配置根）"""
+    return os.path.join(CONFIG_DIR, 'evolve_nodes_%s.json' % kb)
 
 
 def load_evolve_nodes(kb):

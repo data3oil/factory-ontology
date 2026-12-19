@@ -432,11 +432,22 @@ export async function evolvePending() {
   return fetchRetry('/api/ontology/evolve/pending', { cache: 'no-store' });
 }
 
-export async function evolveConfirm(name, node, aliases) {
+// G4：演进确认是写动作，走基座动作契约（ontology.evolve_confirm）——
+// 这里只提交提议（返回 pending_approval/action_id）；批准并执行后由 evolveConfirmApply 落地词典。
+export async function evolveConfirm(payload = {}) {
   return fetchRetry('/api/ontology/evolve/confirm', {
     method: 'POST',
     headers: JSON_HEADERS,
-    body: JSON.stringify({ name, node, aliases }),
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+// 按基座动作回执落地：已批准的动作先由基座执行出回执，再并入词典（未批准会被拒）
+export async function evolveConfirmApply(actionId) {
+  return fetchRetry('/api/ontology/evolve/confirm_apply', {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ action_id: actionId }),
   });
 }
 

@@ -19,11 +19,24 @@ import api_server as core
 router = APIRouter()
 
 
+def _kb_names_or_empty() -> set:
+    """当前配置根（可由 FO_EVOLVE_CONFIG_DIR 指向副本）里的知识库名集合。"""
+    try:
+        from ontology_evolve import _kb_names
+        return set(_kb_names() or [])
+    except Exception:
+        return set()
+
+
 class EvolveConfirmReq(BaseModel):
     name: str
     node: str | None = None
     aliases: list | None = None
     cls: str | None = None
+    # 可选：显式知识库（多 kb 下按 kb 落地；不传仍取当前激活 kb，行为不变）
+    kb: str | None = None
+    # 可选：落审计的操作人（由 BFF 按登录会话传；不传按 human）
+    actor: str | None = None
 
 
 class EvolveRejectReq(BaseModel):
@@ -47,8 +60,11 @@ def evolve_confirm(req: EvolveConfirmReq):
     """本体自演进：人拍板 —— 候选并入词典 synonym_map + 在本体里长出一个节点（版本+1 + 审计 + 快照）。"""
     from ontology_evolve import (confirm as _ev_confirm, alias_version as _ev_alias_version,
                                 add_evolve_node as _ev_add_node)
-    kb = core._active_kb()
-    ok, msg = _ev_confirm(req.name, req.node, kb=kb, aliases=req.aliases)
+    kb = (req.kb or "").strip() or core._active_kb()
+    if kb not in _kb_names_or_empty():
+        return {"ok": False, "message": "知识库不存在: %s" % kb, "version": 0, "node": ""}
+    ok, msg = _ev_confirm(req.name, req.node, kb=kb, aliases=req.aliases,
+                          actor=(req.actor or "human"))
     node_uri = ""
     if ok:
         # 本体自演进：除词典别名外，再往「演化节点」里长一个真节点（图谱里可见）。

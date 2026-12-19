@@ -9,6 +9,7 @@ import { setupOntology, askOntology, statsOntology, lineInfo, schemaOntology, gr
 import { login as authLogin, logout as authLogout, me as authMe, createUser, updateUser, listUsers, seedUsersIfEmpty, restoreSessions, loginAs } from './auth.js';
 // 角色判定与权限矩阵的单一真相源（不在这里另写一套）
 import { isAdmin, canManageEnterprise, canResetEnterprise } from './roles.js';
+import * as baseLink from './base_link.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3001;
@@ -824,11 +825,93 @@ function ontologyFresh(dir, kb) {
     return res.end(JSON.stringify(r));
   }
   if (req.method === 'POST' && url === '/api/ontology/evolve/confirm') {
-    if (!requireAuth()) return;
-    const b = JSON.parse((await readBody(req)) || '{}');
-    const r = await evolveConfirm({ name: b.name, node: b.node, aliases: b.aliases, cls: b.cls });
-    res.writeHead(r.ok ? 200 : 502, { 'Content-Type': 'application/json;charset=utf-8' });
-    return res.end(JSON.stringify(r));
+    // G4：演进确认是写动作，不再本地直写 —— 先走基座动作契约（ontology.evolve_confirm），
+    // 审批通过后由 /api/ontology/evolve/confirm_apply 按回执落地词典。
+    const user = requireAuth(); if (!user) return;
+    const b = await bodyJson(req); if (!b) return;
+    const name = String(b.name || '').trim();
+    if (!name) { writeErr(400, { ok: false, error: '候选名必填' }); return; }
+    const kb = String(b.kb || user.kb || getCurrentKb() || '').trim();
+    if (!kb) { writeErr(400, { ok: false, error: '缺少知识库 kb' }); return; }
+    if (baseLink.localWriteAllowed()) {
+      // 离线独立部署迁移开关（FO_ALLOW_LOCAL_WRITE=1）：保留旧直写路径
+      const r = await evolveConfirm({ name, node: b.node, aliases: b.aliases, cls: b.cls, kb, actor: user.username });
+      res.writeHead(r.ok ? 200 : 502, { 'Content-Type': 'application/json;charset=utf-8' });
+      return res.end(JSON.stringify(r));
+    }
+    try {
+      const meta = baseLink.kbMeta(kb);
+      if (!meta) { writeErr(400, { ok: false, error: '知识库不存在: ' + kb }); return; }
+      const { doc: lex } = baseLink.kbLexicon(kb, meta);
+      const proj = await baseLink.projectLexiconAsset(kb, meta, lex, 1);
+      const reason = String(b.reason || '').trim() || ('演进面板人工确认：' + name);
+      const cls = String(b.cls || '').trim() || 'Evolved';
+      const act = await baseLink.call('base.action_propose', {
+        type_id: baseLink.ACTION_EVOLVE_CONFIRM,
+        subject_iri: proj.iri,
+        params: { kb, name, cls, reason },
+        basis: { source: 'ontology.evolve_panel', kb },
+      });
+      res.writeHead(200, { 'Content-Type': 'application/json;charset=utf-8' });
+      return res.end(JSON.stringify({
+        ok: true, pending_approval: true, action_id: act.id || '', status: act.status || '',
+        kb, name, subject_iri: proj.iri,
+        message: '已提交基座动作审批（' + (act.id || '') + '）：待基座待办按本体管理员角色批准并执行后，点「落地生效」并入词典',
+      }));
+    } catch (err) {
+      const code = err && err.code === 503 ? 503 : 400;
+      writeErr(code, { ok: false, error: String((err && err.message) || err) });
+      return;
+    }
+  }
+  if (req.method === 'POST' && url === '/api/ontology/evolve/confirm_apply') {
+    // 落地：按基座动作回执把已批准/已执行的演进确认并入词典（未批准不落地，不退回直写）
+    const user = requireAuth(); if (!user) return;
+    const b = await bodyJson(req); if (!b) return;
+    const aid = String(b.action_id || '').trim();
+    if (!aid) { writeErr(400, { ok: false, error: '缺 action_id' }); return; }
+    try {
+      const act = await baseLink.call('base.action_get', { id: aid });
+      if (!act || act.type_id !== baseLink.ACTION_EVOLVE_CONFIRM) {
+        writeErr(400, { ok: false, error: '不是本体演进确认动作: ' + aid }); return;
+      }
+      const params = act.params || {};
+      const kb = String(params.kb || '').trim();
+      if (!kb || !kbAllowed(user, kb)) {
+        writeErr(403, { ok: false, error: '无权访问该知识库', forbidden: true }); return;
+      }
+      let status = act.status || '';
+      let exec = null;
+      if (status === 'approved') {
+        exec = await baseLink.call('base.action_execute', { action_id: aid });
+        status = (exec && exec.status) || '';
+        if (status !== 'done') {
+          writeErr(409, { ok: false, error: '动作执行未完成：' + String((exec && exec.error) || status), status });
+          return;
+        }
+      } else if (status === 'done') {
+        exec = { status: 'done', effect_refs: act.effect_refs || [] };
+      } else {
+        writeErr(409, { ok: false, error: '动作尚未批准，不能落地（当前 ' + status + '）', status });
+        return;
+      }
+      const r = await evolveConfirm({ name: params.name, cls: params.cls, kb, node: params.node,
+                                      actor: user.username });
+      if (!r.ok) {
+        writeErr(409, { ok: false, error: r.message || '落地失败', action_id: aid, status });
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json;charset=utf-8' });
+      return res.end(JSON.stringify({
+        ok: true, applied: true, action_id: aid, status, kb, name: params.name,
+        message: r.message || '已落地', version: r.version, node: r.node,
+        effect_refs: (exec && exec.effect_refs) || [],
+      }));
+    } catch (err) {
+      const code = err && err.code === 503 ? 503 : 400;
+      writeErr(code, { ok: false, error: String((err && err.message) || err) });
+      return;
+    }
   }
   if (req.method === 'POST' && url === '/api/ontology/evolve/reject') {
     if (!requireAuth()) return;

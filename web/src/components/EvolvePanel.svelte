@@ -2,7 +2,7 @@
   let { kb = '' } = $props();
   import { onMount } from 'svelte';
 
-    import { evolvePending, evolveConfirm, evolveReject, evolveRollback, evolveHistory, evolveTrigger, getToken } from '../lib/api.js';
+    import { evolvePending, evolveConfirm, evolveConfirmApply, evolveReject, evolveRollback, evolveHistory, evolveTrigger, getToken } from '../lib/api.js';
 
   let version = $state(0);
   let pending = $state([]);
@@ -15,6 +15,8 @@
   let showHistory = $state(false);
   let classList = $state([]);
   let clsPick = $state({});
+  // G4：已提交基座动作审批、待落地的演进确认：{ [候选名]: { action_id, kb, cls } }
+  let submitted = $state({});
 
   const hasSnapshots = $derived(snapshots.length > 0);
 
@@ -60,7 +62,32 @@
 
   function confirm(name) {
     const cls = clsPick[name] || 'Evolved';
-    act('confirm:' + name, '/api/ontology/evolve/confirm', { name, cls });
+    if (busy) return;
+    busy = 'confirm:' + name; msg = ''; err = '';
+    evolveConfirm({ name, cls, kb }).then(async (r) => {
+      if (r && r.ok === false) throw new Error(r.error || r.message || '提交失败');
+      if (r && r.pending_approval) {
+        submitted = { ...submitted, [name]: { action_id: r.action_id || '', kb: r.kb || kb, cls: r.cls || cls } };
+        msg = r.message || '已提交基座动作审批';
+      } else {
+        msg = (r && (r.message || r.error)) || '操作成功';
+        await refresh();
+      }
+    }).catch((e) => { err = String((e && e.message) ? e.message : e); })
+      .finally(() => { busy = ''; });
+  }
+  // G4：批准执行后的落地 —— 调基座回执接口并把候选并入词典；未批准时基座会拒（保持待审批状态可重试）
+  function applySubmitted(name) {
+    const it = submitted[name];
+    if (busy || !it || !it.action_id) return;
+    busy = 'apply:' + name; msg = ''; err = '';
+    evolveConfirmApply(it.action_id).then(async (r) => {
+      if (r && r.ok === false) throw new Error(r.error || r.message || '落地失败');
+      msg = (r && r.message) || '已落地生效';
+      const next = { ...submitted }; delete next[name]; submitted = next;
+      await refresh();
+    }).catch((e) => { err = String((e && e.message) ? e.message : e); })
+      .finally(() => { busy = ''; });
   }
   function reject(name) { act('reject:' + name, '/api/ontology/evolve/reject', { name }); }
   function trigger() { act('trigger', '/api/ontology/evolve/trigger', {}); }
@@ -114,7 +141,12 @@
               <option value="Evolved">其他/未定</option>
               {#each classList as g}<option value={g.cls} title={g.cls}>{g.label || g.cls}</option>{/each}
             </select>
-            <button class="btn ok" disabled={!!busy} onclick={(e) => { e.stopPropagation(); confirm(c.name); }}>确认</button>
+            {#if submitted[c.name]}
+              <span class="wait">待审批</span>
+              <button class="btn ok" disabled={!!busy} onclick={(e) => { e.stopPropagation(); applySubmitted(c.name); }}>落地生效</button>
+            {:else}
+              <button class="btn ok" disabled={!!busy} onclick={(e) => { e.stopPropagation(); confirm(c.name); }}>确认</button>
+            {/if}
             <button class="btn no" disabled={!!busy} onclick={(e) => { e.stopPropagation(); reject(c.name); }}>拒绝</button>
           </div>
           {#if openName === c.name}
@@ -200,6 +232,7 @@
     max-width: 150px;
   }
   .caret { color: #7c5cff; font-size: var(--fs-12); margin-left: auto; }
+  .wait { color: var(--text-muted); font-size: var(--fs-12); border: 1px solid var(--brand-line); border-radius: var(--radius-xs); padding: 1px 6px; }
   .sample { padding: 4px 2px 10px; }
   .sample pre { background: var(--bg-card); border: 1px solid var(--brand-line); border-radius: var(--radius-sm); padding: 8px; margin: 0; font-size: var(--fs-12); overflow: auto; }
   .muted { color: var(--text-muted); font-size: var(--fs-12); }
@@ -214,5 +247,7 @@
 《人工验收清单》
 ① 打开面板能看到版本号：顶部「v{version}」应显示后端返回的当前版本（初始 0 或实际值）。
 ② 点「重新提取候选」后列表有变化或无变化能解释：调用 trigger 后重调 pending，列表条数/名称应与后端候选一致；无变化说明后端未产生新候选。
-③ 点确认后版本号 +1：对某候选点「确认」，成功后 msg 显示结果，顶部版本号应递增 1（由 confirm 返回的 version 或刷新后的 history 反映）。
+③ 点确认后进入基座动作审批：msg 显示已提交（含动作号），该行出现「待审批」与「落地生效」；
+   基座待办里按本体管理员角色批准并执行后点「落地生效」，版本号 +1、候选并入词典并移出待确认区。
+   （未配置基座连接或未注入 BASE_APP_TOKEN 时确认会明确报错，不会退回本地直写）
 -->
