@@ -46,3 +46,6 @@
 /api/industry/export     行业数据导出（交付/迁移用，需 key）
 /api/trace/forward       正向溯源（外部系统/MCP 用，界面走 /api/trace/* 其它端点）
 /api/ontology/graph-svg  本体图 SVG（文档/报告生成，include_in_schema=False）
+# —— G8 下线食品溯源演示 PWA（web/food_app）后，原其页面直连的两个溯源端点为 API-only ——
+/api/scan                溯源码扫描查询（外部系统/移动端集成，API-only）
+/api/trace/reverse       反向溯源（外部系统/MCP 用，API-only）

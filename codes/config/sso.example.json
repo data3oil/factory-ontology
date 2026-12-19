@@ -23,7 +23,7 @@
   "providers": {
     "example-corp-hs256": {
       "type": "oidc-jwt",
-      "display_name": "示例企业 IdP（HS256 共享密钥）",
+      "display_name": "外部 IdP（HS256 共享密钥）",
       "alg": "HS256",
       "secret": "REPLACE_WITH_SHARED_SECRET_EXAMPLE",
       "issuer": "https://sso.example.com/realms/factory",
@@ -41,7 +41,7 @@
     },
     "example-corp-rs256": {
       "type": "oidc-jwt",
-      "display_name": "示例企业 IdP（RS256 公钥验签）",
+      "display_name": "外部 IdP（RS256 公钥验签）",
       "alg": "RS256",
       "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA_EXAMPLE_PLACEHOLDER_NOT_A_REAL_KEY_\n-----END PUBLIC KEY-----",
       "issuer": "https://sso.example.com/realms/factory",

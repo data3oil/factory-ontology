@@ -86,8 +86,8 @@ export function publicUser(u) {
   if (!u) return null;
   return {
     username: u.username,
-    enterpriseName: u.enterpriseName || '',
-    logo: u.logo || '',
+    // 企业主体（名称/logo）是基座 org_profile 的事实，不在应用用户表私存；
+    // BFF 在 /api/auth/me 与 /api/ontology/enterprise 处从基座注入（docs/418 G8）
     industry: u.industry || '',
     kb: u.kb || '',
     onboarded: !!u.onboarded,
@@ -105,7 +105,7 @@ export function publicUser(u) {
 
 // ── 企业用户 CRUD ─────────────────────────────────────────────
 /** 创建企业用户。kb 缺省自动生成 ent_<username>（单企业唯一命名空间）。 */
-export function createUser({ username, password, enterpriseName = '', logo = '', industry = '', kb = '', onboarded = false, role = '' }) {
+export function createUser({ username, password, industry = '', kb = '', onboarded = false, role = '' }) {
   const name = String(username || '').trim();
   if (!name) return { ok: false, error: '用户名必填' };
   if (!password) return { ok: false, error: '密码必填' };
@@ -116,8 +116,6 @@ export function createUser({ username, password, enterpriseName = '', logo = '',
     username: name,
     salt,
     hash: hashPassword(password, salt),
-    enterpriseName: String(enterpriseName || '').trim().slice(0, 50),
-    logo: String(logo || '').trim().slice(0, 500),
     industry: String(industry || '').trim().slice(0, 30),
     kb: kb || 'ent_' + name.replace(/[^A-Za-z0-9_-]/g, '_'),
     onboarded: !!onboarded,
@@ -141,13 +139,12 @@ export function getUser(username) {
   return publicUser(getUserByUsername(username));
 }
 
-/** 更新企业用户字段（enterpriseName/logo/industry/onboarded/kb）。 */
+/** 更新企业用户字段（industry=本应用知识库行业选择 / onboarded / kb / role）。
+ *  企业主体（名称/logo）只认基座 org_profile，应用用户表不落这些字段（docs/418 G8）。 */
 export function updateUser(username, patch) {
   const users = loadUsers();
   const u = users[username];
   if (!u) return { ok: false, error: '用户不存在' };
-  if (patch.enterpriseName !== undefined) u.enterpriseName = String(patch.enterpriseName).trim().slice(0, 50);
-  if (patch.logo !== undefined) u.logo = String(patch.logo).trim().slice(0, 500);
   if (patch.industry !== undefined) u.industry = String(patch.industry).trim().slice(0, 30);
   // kb 支持显式清空(null/'' 都视为清空)与更新——reset 场景需要把旧 kb 清掉重建
   if (patch.kb !== undefined) u.kb = patch.kb === null || patch.kb === '' ? '' : String(patch.kb).trim();
@@ -211,8 +208,6 @@ export function loginAs(username, source) {
       username,
       salt,
       hash: '',                     // 无口令：密码登录必然失败，只有 SSO 能进
-      enterpriseName: '',
-      logo: '',
       industry: '',
       kb: 'ent_' + String(username).replace(/[^A-Za-z0-9_-]/g, '_'),
       role: 'viewer',               // 最小权限，权限由管理员后续调整
@@ -262,7 +257,7 @@ export function seedUsersIfEmpty() {
   // 未设置则随机生成，并在控制台打印一次（默认口令 admin123 这类是明确的交付红线）。
   const seedPwd = String(process.env.FO_ADMIN_PASSWORD || '').trim() || randomBytes(9).toString('base64url');
   const r = createUser({ username: process.env.FO_ADMIN_USER || 'admin', password: seedPwd,
-    enterpriseName: '示例企业', industry: '', kb: 'ent_admin', onboarded: false, role: 'admin' });
+    industry: '', kb: 'ent_admin', onboarded: false, role: 'admin' });
   if (r && r.ok) {
     if (!process.env.FO_ADMIN_PASSWORD) {
       console.log('[首次启动] 已生成管理员账号 %s，初始口令（仅本次打印，请登录后立即修改）：%s',

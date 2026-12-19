@@ -332,8 +332,7 @@ def _warm_embedding():
 app = FastAPI(title="工厂知识库 API", version=APP_VERSION,
               description=f"本体驱动的企业问答 + 溯源检索（当前知识库: {KB_NAME}）")
 
-# ── 托管移动端食品溯源 APP（与 API 同源，一套部署） ──
-FOOD_APP_HTML = os.path.join(os.path.dirname(ROOT), "web", "food_app", "index.html")
+# ── 运维后台页（admin.html，与 API 同源） ──
 ADMIN_HTML = os.path.join(os.path.dirname(ROOT), "web", "admin.html")
 
 
@@ -563,7 +562,7 @@ def app_home():
   .foot {{ margin-top:22px; font-size:11px; color:#8A94A6; line-height:1.8; }}
 </style>
 </head><body><div class="wrap">
-  <div class="brand">北京三油科技 · 工厂本体</div>
+  <div class="brand">工厂本体 · 本体问答</div>
   <h1>{name}</h1>
   <p class="sub">台账进，答案出 · 数据本地处理不出厂</p>
 
@@ -583,7 +582,7 @@ def app_home():
     </div>
   </div>
 
-  <p class="foot">Apache-2.0 · © 2026 北京三油科技有限责任公司 · data3oil.com<br />
+  <p class="foot">Apache-2.0 · © 2026 factory-ontology contributors<br />
      本页为服务就绪确认页；日常使用请走知识问答界面。</p>
 </div></body></html>""")
 

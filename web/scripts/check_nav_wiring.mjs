@@ -54,7 +54,7 @@ const appSrc = readText(appPath);
 // ---------- C1 tab 分支完整性 ----------
 const REQUIRED_TABS = [
   'model', 'selfmodel', 'query', 'dashboard', 'eval',
-  'knowledge', 'assets', 'lexasset', 'evolve', 'orch',
+  'knowledge', 'assets', 'lexasset', 'evolve', 'orch', 'evidence',
 ];
 {
   const found = new Set();

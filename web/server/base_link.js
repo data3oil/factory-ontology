@@ -114,6 +114,57 @@ export function kbLexicon(kb, meta) {
 }
 
 /**
+ * 读基座企业主体（docs/418：企业主体唯一源=基座 org_profile，按令牌租户隔离）。
+ * GET {base}/v1/org_profile 只读；返回 {sections:{identity:{...},business:{...}}, version, filled}。
+ * 基座未启用/不可达/未填 → 返回 {ok:false, error}，调用方如实留空，不猜不硬编码。
+ */
+export async function orgProfile(timeout = 8000) {
+  const c = cfg();
+  if (!c.enabled || !c.token) {
+    return { ok: false, error: '基座企业主体未接入（config/base.json enabled/token 缺失）' };
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeout);
+  try {
+    const resp = await fetch(c.url + '/v1/org_profile', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer ' + c.token },
+      signal: ctrl.signal,
+    });
+    const raw = await resp.text();
+    let j = null;
+    try { j = JSON.parse(raw || '{}'); } catch (e) { j = null; }
+    if (!j || j.ok !== true || !j.data) {
+      return { ok: false, error: '基座主体读取失败：HTTP ' + resp.status + ' ' + String((j && j.error) || raw).slice(0, 120) };
+    }
+    const d = j.data || {};
+    return { ok: true, sections: d.sections || {}, version: d.version || 0, filled: d.filled || [] };
+  } catch (e) {
+    return { ok: false, error: '基座不可达（' + c.url + '）：' + String((e && e.message) || e).slice(0, 120) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 从基座主体 sections 取展示用企业身份（身份名称/简称/行业来自唯一源，不读本地）。 */
+export function identityOf(prof) {
+  const secs = (prof && prof.sections) || {};
+  const ident = (secs.identity && typeof secs.identity === 'object') ? secs.identity : {};
+  const biz = (secs.business && typeof secs.business === 'object') ? secs.business : {};
+  const lines = Array.isArray(biz.business_lines) ? biz.business_lines : [];
+  let industry = String(biz.industry || '').trim();
+  if (!industry && lines.length) {
+    const first = lines[0];
+    industry = String((first && (first.name || first.label)) || first || '').trim();
+  }
+  return {
+    name: String(ident.name || '').trim(),
+    short: String(ident.short || '').trim(),
+    industry,
+  };
+}
+
+/**
  * 把该 kb 的词典资产投影到基座（写只走 ontology.project 唯一写口）。
  * 资产主体 + 词表事实（asset.name / kb.attr_count / kb.type_count / kb.status_count /
  * kb.source_file / kb.description），与基座适配器同一口径，幂等。

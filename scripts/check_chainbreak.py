@@ -60,12 +60,10 @@ ONT_FUNC_RE = re.compile(r'export\s+(?:async\s+)?function\s+(\w+)')
 API_TOKEN_RE = re.compile(r'/api/[A-Za-z0-9_/*.\-]*')
 PAGE_REFS_RE = re.compile(r'[`\'"](/api/[A-Za-z0-9_/\-]*)')
 
-# 页面层候选(直接引后端): web 顶层的 html + food_app 目录
+# 页面层候选(直接引后端): web 顶层/子目录的 html
 def _is_page_file(rel):
     rel = rel.replace("\\", "/")
-    if rel.endswith(".html"):
-        return True
-    return "/food_app/" in rel
+    return rel.endswith(".html")
 
 
 def norm(path):

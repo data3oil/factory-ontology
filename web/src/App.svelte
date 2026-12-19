@@ -97,8 +97,8 @@
 
   // ─── 引导 onboarding（新企业未配置时）───
 // 步骤: 1 确认企业(名/logo/行业) → 2 用所选行业数据建本体 → 3 完成解锁
-  let onboardStep = $state(1);          // 1 企业信息 | 2 建本体 | 3 完成
-  let onboardForm = $state({ name: '', logo: '', industry: '' });
+  let onboardStep = $state(1);          // 1 确认企业(基座主体只读) | 2 建本体 | 3 完成
+  let onboardForm = $state({ industry: '' });
   let onboardBusy = $state(false);
   let onboardErr = $state('');
   // 一企业一行业一数据唯一性：企业/行业在步骤1已锁定，步骤2不再重复选择
@@ -126,28 +126,18 @@
   // 行业名列表（下拉选项，全量动态）
   const INDUSTRY_OPTIONS = $derived(industries.map(i => i.name));
 
-  // 进入 onboarding 时预填当前用户企业信息
+  // 进入 onboarding 时预填当前用户的行业选择（企业主体由基座 org_profile 提供，只读）
   function initOnboard() {
-    onboardForm = { name: (user && user.enterpriseName) || '', logo: (user && user.logo) || '', industry: (user && user.industry) || '' };
+    onboardForm = { industry: (user && user.industry) || '' };
     onboardStep = 1; onboardErr = '';
   }
 
-  // 步骤1：保存企业信息（确认企业名/logo/行业）
+  // 步骤1：确认企业主体（只读，来自基座）+ 选知识库行业
   async function onboardSaveEnterprise() {
     if (onboardBusy) return;
-    const name = onboardForm.name.trim();
-    if (!name) { onboardErr = '请输入企业名称'; return; }
-    onboardBusy = true; onboardErr = '';
-    try {
-      const res = await saveEnterprise({ name, logo: onboardForm.logo, industry: onboardForm.industry });
-      if (res && res.ok && res.data) {
-        user = { ...user, enterpriseName: res.data.enterpriseName, logo: res.data.logo, industry: res.data.industry };
-        onboardStep = 2;
-      } else {
-        onboardErr = (res && res.error) || '保存失败';
-      }
-    } catch (e) { onboardErr = String(e && e.message ? e.message : e); }
-    finally { onboardBusy = false; }
+    if (!onboardForm.industry) { onboardErr = '请选择行业'; return; }
+    onboardErr = '';
+    onboardStep = 2;
   }
 
   // 步骤2：用步骤1锁定的行业 → 自动建模（后端读该行业数据目录建本体，事件驱动无死角）
@@ -173,7 +163,7 @@
         status = 'ready';
         // 一企业一行业一数据：企业唯一 kb 用实际建成的行业 kb
         const builtKb = res.industry && res.industry.kb ? res.industry.kb : ind.kb;
-        const ob = await onboardEnterprise({ name: (user && user.enterpriseName) || '', logo: (user && user.logo) || '', industry, kb: builtKb });
+        const ob = await onboardEnterprise({ industry, kb: builtKb });
         if (ob.ok && ob.data) {
           user = ob.data;
         } else {
@@ -341,36 +331,35 @@ let defaultBusy = $state(false);   // 默认数据建模中
   let kbList = $state([]);        // 仅含当前企业 kb（[{key, name, icon, examples}]）
   let kbsLoaded = $state(false);
 
-  // ─── 企业设置（单企业：品牌来自登录用户 enterpriseName/logo/industry）───
+  // ─── 企业设置（企业主体读基座 org_profile 只读；本页只切换知识库行业）───
   let entOpen = $state(false);              // 企业设置面板开关
-  let entForm = $state({ name: '', logo: '', industry: '' });  // 编辑态表单
+  let entForm = $state({ name: '', industry: '' });  // 企业名(只读·基座) + 行业选择
+  let entSource = $state('');
   let entBusy = $state(false);
   let entErr = $state('');
   let entOk = $state('');
-  // 可选的 logo 预设（企业 logo 快速选择；客户自选标识，非界面装饰）— ui-copy-allow
-  const LOGO_EMOJIS = ['🏭', '🏢', '💼', '🔧', '🧪', '⚙️', '🔩', '🛠️', '🌍', '🌿', '🚢', '🌀', '🎯', '🤖', '⚡', '📚', '🥛', '🏗️'];
 
-  // logo 是否图片（dataURL/URL/相对路径）→ 渲染 <img>；否则按 emoji 文本渲染
-  const isImgLogo = (l) => !!l && /^(data:image\/|https?:\/\/|\/)/i.test(l);
-  // 顶部品牌名/logo：来自登录企业用户（单企业唯一）
-  const brandName = $derived(user && user.enterpriseName ? `${user.enterpriseName} · 本体问答` : '工厂智能体 · 本体问答');
-  const brandLogo = $derived((user && user.logo) || '');
+  // 顶部品牌名：来自基座企业主体（BFF 注入到 user.enterpriseName），未填回退通用产品名
+  const brandName = $derived(user && user.enterpriseName ? `${user.enterpriseName} · 本体问答` : '工厂本体 · 本体问答');
+  const brandLogo = $derived('');
 
-  // 从后端读取企业配置（onMount 时调用）—— 现在来自 /api/auth/me 的 user
+  // 从后端读取企业主体（onMount 时调用）—— 后端经基座 /v1/org_profile 读唯一源
   async function loadEnterprise() {
     try {
       const res = await fetchEnterprise();
       if (res && res.ok && res.data) {
         const d = res.data;
-        entForm = { name: d.name || '', logo: d.logo || '', industry: d.industry || '' };
+        entForm = { name: d.name || '', industry: d.industry || '' };
+        entSource = d.source || '';
       }
-    } catch (e) { /* 后端不可达则回退默认 */ }
+    } catch (e) { /* 后端不可达则留空，界面回退通用产品名 */ }
   }
 
   function openEnterprise() {
-    entForm = { name: (user && user.enterpriseName) || '', logo: (user && user.logo) || '', industry: (user && user.industry) || '' };
+    entForm = { name: (user && user.enterpriseName) || '', industry: (user && user.industry) || '' };
     entErr = ''; entOk = '';
     entOpen = true;
+    loadEnterprise();
     loadMembers();   // 管理员才真的去取（普通成员进来是空表，也看不到这块）
   }
   function closeEnterprise() { entOpen = false; }
@@ -411,58 +400,29 @@ let defaultBusy = $state(false);   // 默认数据建模中
     membersBusy = false;
   }
 
-  // 选择预设 emoji 作 logo
-  function pickLogoEmoji(e) {
-    entForm.logo = e.target.value;
-    entErr = '';
-  }
-  // 上传本地图片作 logo（转 base64 dataURL，前端预览 + 后端存储）
-  // form=目标表单（entForm 或 onboardForm），errSetter=错误提示写入函数
-  function uploadLogo(e, form, errSetter) {
-    const f = e.target.files && e.target.files[0];
-    if (!f) return;
-    if (!/^image\/(png|jpe?g|gif|webp|svg\+xml)$/i.test(f.type)) {
-      errSetter('仅支持图片文件（png/jpg/gif/webp/svg）');
-      e.target.value = ''; return;
-    }
-    if (f.size > 1024 * 1024) { errSetter('图片过大，请控制在 1MB 以内'); e.target.value = ''; return; }
-    const reader = new FileReader();
-    reader.onload = () => { form.logo = String(reader.result); errSetter(''); };
-    reader.readAsDataURL(f);
-    e.target.value = '';
-  }
-  // 企业设置弹窗 → entForm/entErr
-  const onLogoUpload = (e) => uploadLogo(e, entForm, (m) => (entErr = m));
-  // onboarding 引导 → onboardForm/onboardErr
-  const onOnboardLogoUpload = (e) => uploadLogo(e, onboardForm, (m) => (onboardErr = m));
-  function clearLogo() { entForm.logo = ''; }
-
-  // 保存企业设置 → 后端持久化 → 顶部品牌即时跟随
-  // 事件驱动无死角：若改行业，后端已自动用新行业数据建模并联动企业 kb/激活 kb，
-  // 前端这里只需把用户状态/激活 kb/看板跟随刷新到新行业。
+  // 企业日志/logo 编辑已下沉基座（docs/418 G8）：本页只切换知识库行业。
+  // 保存行业选择 → 后端自动用新行业数据建模并联动 kb/激活 kb → 前端刷新。
   async function doSaveEnterprise() {
     if (entBusy) return;
-    const name = entForm.name.trim();
-    if (!name) { entErr = '请输入企业名称'; return; }
+    if (!entForm.industry) { entErr = '请选择行业'; return; }
     entBusy = true; entErr = ''; entOk = '';
     const prevIndustry = (user && user.industry) || '';
     try {
-      const res = await saveEnterprise({ name, logo: entForm.logo, industry: entForm.industry });
-      if (res && res.ok && res.data) {
-        user = { ...user, enterpriseName: res.data.enterpriseName, logo: res.data.logo, industry: res.data.industry };
+      const res = await saveEnterprise({ industry: entForm.industry });
+      if (res && res.ok) {
+        user = { ...user, industry: entForm.industry };
         // 改行业成功 → 后端已自动建模并返回新行业信息，前端同步 kb + 刷新看板/问答
         if (res.industry && res.industry.kb) {
           user = { ...user, kb: res.industry.kb };
           await setKb(res.industry.kb);
           await loadKbs();
-          entOk = `已保存并自动切换至「${res.industry.name}」，模型已重建`;
+          entOk = `已切换至「${res.industry.name}」，模型已重建`;
           setStatus('ok', `行业已切换至「${res.industry.name}」，本体已自动重建`);
-        } else if (res.data.industry && res.data.industry !== prevIndustry) {
-          // 兜底：后端没返回行业映射（非注册行业名）时也刷新 kb 列表
+        } else if (entForm.industry !== prevIndustry) {
           await loadKbs();
-          entOk = '已保存，顶部品牌已更新';
+          entOk = '行业选择已保存';
         } else {
-          entOk = '已保存，顶部品牌已更新';
+          entOk = '行业选择已保存';
         }
       } else {
         entErr = (res && res.error) || '保存失败';
@@ -1089,7 +1049,7 @@ setStatus('info', `正在用「${industry}」数据自动建模…`);
             <rect x="33" y="25" width="4" height="12" rx="1.5" fill="currentColor" opacity=".5"/>
           </svg>
         </div>
-        <p class="login-brand">北京三油科技 · 工厂本体</p>
+        <p class="login-brand">工厂本体 · 本体问答</p>
         <h1 class="login-title">企业语义知识库</h1>
         <p class="login-sub">台账进，答案出 · 数据本地处理不出厂</p>
         <ul class="login-points">
@@ -1108,7 +1068,7 @@ setStatus('info', `正在用「${industry}」数据自动建模…`);
           {loginBusy ? '请稍候…' : (loginMode === 'login' ? '登 录' : '注册并登录')}
         </button>
 <p class="login-hint">{loginMode === 'login' ? '登录后进入企业知识库' : '注册后自动创建企业空间，进入引导配置'}</p>
-        <p class="login-legal">Apache-2.0 · © 2026 北京三油科技有限责任公司 · data3oil.com</p>
+        <p class="login-legal">Apache-2.0 · © 2026 factory-ontology contributors</p>
       </div>
     </div>
   {:else if needsOnboard}
@@ -1125,35 +1085,10 @@ setStatus('info', `正在用「${industry}」数据自动建模…`);
 
         {#if onboardStep === 1}
           <h2 class="onboard-title">确认企业信息</h2>
-          <p class="onboard-sub">填写企业名称、选择 Logo 与所属行业，用于品牌展示与本体建模。</p>
-          <div class="ent-logo-row">
-            {#if isImgLogo(onboardForm.logo)}
-              <img class="ent-logo-preview" src={onboardForm.logo} alt="企业logo" />
-            {:else}
-              <span class="ent-logo-preview ent-logo-emoji">{onboardForm.logo || '企'}</span>
-            {/if}
-            <div class="ent-logo-actions">
-              <span class="form-label">企业 Logo</span>
-              <div class="ent-logo-btns">
-                <label class="ent-upload">
-                  <input type="file" accept="image/*" onchange={onOnboardLogoUpload} />
-                   上传图片
-                </label>
-                <button class="ent-mini" onclick={() => (onboardForm.logo = '')}>清除</button>
-              </div>
-            </div>
-          </div>
-          <div class="ent-emoji-wrap">
-            <span class="form-label">或选择 Logo（emoji）</span>
-            <div class="ent-emoji-grid">
-              {#each LOGO_EMOJIS as em}
-                <button class="ent-emoji" class:sel={onboardForm.logo === em} onclick={() => { onboardForm.logo = em; onboardErr = ''; }}>{em}</button>
-              {/each}
-            </div>
-          </div>
+          <p class="onboard-sub">企业主体来自基座（控制台「企业主体」页维护），这里只选择知识库行业用于本体建模。</p>
           <div class="form-group">
-            <label class="form-label" for="ob-name">企业名称</label>
-<input id="ob-name" class="db-input" placeholder="如：某某制造有限公司" bind:value={onboardForm.name} />
+            <label class="form-label" for="ob-name">企业主体（只读）</label>
+            <input id="ob-name" class="db-input" value={(user && user.enterpriseName) || ''} readonly />
           </div>
           <div class="form-group">
             <label class="form-label" for="ob-industry">所属行业</label>
@@ -1166,7 +1101,7 @@ setStatus('info', `正在用「${industry}」数据自动建模…`);
           </div>
           {#if onboardErr}<div class="login-err">{onboardErr}</div>{/if}
           <button class="login-btn" onclick={onboardSaveEnterprise} disabled={onboardBusy}>
-            {onboardBusy ? '保存中…' : '下一步：选择行业并建本体 →'}
+            {onboardBusy ? '保存中…' : '下一步：确认行业并建本体 →'}
           </button>
         {:else if onboardStep === 2}
           <h2 class="onboard-title">为「{user && user.enterpriseName}」建本体</h2>
@@ -1192,11 +1127,6 @@ setStatus('info', `正在用「${industry}」数据自动建模…`);
   <!-- ═══ 顶部工具栏 ═══ -->
   <header class="toolbar">
     <div class="toolbar-left">
-      {#if isImgLogo(brandLogo)}
-        <img class="logo-img" src={brandLogo} alt="企业logo" />
-      {:else}
-        <span class="logo">{brandLogo}</span>
-      {/if}
       <div class="brand">
         <div class="brand-name">{brandName}</div>
         <div class="brand-sub">Factory Ontology QA System{#if appVersion} · v{appVersion}{/if}</div>
@@ -1853,37 +1783,10 @@ setStatus('info', `正在用「${industry}」数据自动建模…`);
         <button class="ent-close" onclick={closeEnterprise} aria-label="关闭"></button>
       </div>
       <div class="ent-body">
-        <div class="ent-logo-row">
-          {#if isImgLogo(entForm.logo)}
-            <img class="ent-logo-preview" src={entForm.logo} alt="企业logo" />
-          {:else}
-            <span class="ent-logo-preview ent-logo-emoji">{entForm.logo || ''}</span>
-          {/if}
-          <div class="ent-logo-actions">
-            <span class="form-label">企业 Logo</span>
-            <div class="ent-logo-btns">
-              <label class="ent-upload">
-                <input type="file" accept="image/*" onchange={onLogoUpload} />
-                 上传图片
-              </label>
-              <button class="ent-mini" onclick={clearLogo}>清除</button>
-            </div>
-          </div>
-        </div>
-        <div class="ent-emoji-wrap">
-          <span class="form-label">或选择 Logo（emoji）</span>
-          <div class="ent-emoji-grid">
-            {#each LOGO_EMOJIS as em}
-              <button
-                class="ent-emoji" class:sel={entForm.logo === em}
-                onclick={() => { entForm.logo = em; entErr = ''; }}
-              >{em}</button>
-            {/each}
-          </div>
-        </div>
         <div class="form-group">
-          <label class="form-label" for="ent-name">企业名称</label>
-<input id="ent-name" class="db-input" placeholder="请输入企业名称（如：某某制造有限公司）" bind:value={entForm.name} />
+          <label class="form-label" for="ent-name">企业主体（只读 · 来自基座 org_profile）</label>
+          <input id="ent-name" class="db-input" value={entForm.name || ''} placeholder="基座企业主体未填：请到基座控制台「企业主体」页填写" readonly />
+          {#if entSource === 'base_unavailable'}<div class="form-hint">基座企业主体未接入或不可达，当前显示通用产品名。</div>{/if}
         </div>
         <div class="form-group">
           <label class="form-label" for="ent-industry">所属行业</label>
@@ -1903,7 +1806,7 @@ setStatus('info', `正在用「${industry}」数据自动建模…`);
       <div class="ent-foot">
         <button class="btn-action btn-default" onclick={closeEnterprise}>取消</button>
         <button class="btn-action" onclick={doSaveEnterprise} disabled={entBusy}>
-          {entBusy ? '保存中…' : ' 保存设置'}
+          {entBusy ? '保存中…' : ' 保存行业选择'}
         </button>
       </div>
     </div>
@@ -2720,6 +2623,7 @@ setStatus('info', `正在用「${industry}」数据自动建模…`);
   }
   .ent-close:hover { background: var(--border); color: var(--text-primary); }
   .ent-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .form-hint { margin-top: 6px; font-size: var(--fs-12); color: var(--text-muted); }
   .ent-logo-row { display: flex; align-items: center; gap: 14px; }
   .ent-logo-preview {
     width: 58px; height: 58px; border-radius: var(--radius-lg);

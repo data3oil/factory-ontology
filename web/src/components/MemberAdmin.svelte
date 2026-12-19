@@ -66,7 +66,6 @@
         <tr>
           <th>用户名</th>
           <th>角色</th>
-          <th>企业</th>
           <th class="col-act"></th>
         </tr>
       </thead>
@@ -79,7 +78,6 @@
                 {u.roleLabel ?? (u.role === 'admin' ? '管理员' : '普通成员')}
               </span>
             </td>
-            <td class="cell-ent">{u.enterpriseName ?? ''}</td>
             <td class="col-act">
               {#if me && u.username === me.username}
                 <span class="self">当前账号</span>

@@ -5,11 +5,22 @@ import { readFileSync, existsSync, statSync, readdirSync } from 'fs';
 import { join as pathJoin } from 'path';
 import { extname, join, dirname, resolve, sep } from 'path';
 import { fileURLToPath } from 'url';
-import { setupOntology, askOntology, statsOntology, lineInfo, schemaOntology, graphOntology, analyzeOntology, getModel, setModel, getModels, saveModels, listExamples, readExample, setupOntologyMulti, dbSetup, browse, readDataFile, getCurrentKb, setCurrentKb, listKbs, listIndustries, buildIndustry, evalBenchmark, evalIsolate, knowledgeList, assetsList, assetsSnapshot, assetsRollback, suggestOntologySchema, confirmOntologySchema, knowledgeIngest, knowledgeDelete, knowledgeQuery, getEnterprise, saveEnterprise, resetKb, standardCompliance, standardExport, standardDownload, standardRoundtrip, standardImportAlign, standardQuality, lexiconExportRaw, lexiconImport, industryList, industryCandidates, industryAbsorb, listDrives, listDirs, selfmodelCandidates, validateDataDir, selfOnboard, backendConfig, evolvePending, evolveConfirm, evolveReject, evolveRollback, evolveHistory, evolveTrigger, axiomsGet, axiomsSave, axiomsSeed, axiomsReason, KIT_DIR } from './ontology.js';
+import { setupOntology, askOntology, statsOntology, lineInfo, schemaOntology, graphOntology, analyzeOntology, getModel, setModel, getModels, saveModels, listExamples, readExample, setupOntologyMulti, dbSetup, browse, readDataFile, getCurrentKb, setCurrentKb, listKbs, listIndustries, buildIndustry, evalBenchmark, evalIsolate, knowledgeList, assetsList, assetsSnapshot, assetsRollback, suggestOntologySchema, confirmOntologySchema, knowledgeIngest, knowledgeDelete, knowledgeQuery, resetKb, standardCompliance, standardExport, standardDownload, standardRoundtrip, standardImportAlign, standardQuality, lexiconExportRaw, lexiconImport, industryList, industryCandidates, industryAbsorb, listDrives, listDirs, selfmodelCandidates, validateDataDir, selfOnboard, backendConfig, evolvePending, evolveConfirm, evolveReject, evolveRollback, evolveHistory, evolveTrigger, axiomsGet, axiomsSave, axiomsSeed, axiomsReason, KIT_DIR } from './ontology.js';
 import { login as authLogin, logout as authLogout, me as authMe, createUser, updateUser, listUsers, seedUsersIfEmpty, restoreSessions, loginAs } from './auth.js';
 // 角色判定与权限矩阵的单一真相源（不在这里另写一套）
 import { isAdmin, canManageEnterprise, canResetEnterprise } from './roles.js';
 import * as baseLink from './base_link.js';
+
+/** 企业主体（docs/418 G8）：唯一源是基座 org_profile，BFF 只读不存。
+ *  返回 {name, short, industry, source, error}；基座未接/不可达/未填就如实留空（不猜不硬编码）。 */
+async function enterpriseFromBase() {
+  const prof = await baseLink.orgProfile();
+  if (!prof.ok) {
+    return { name: '', short: '', industry: '', source: 'base_unavailable', error: prof.error || '' };
+  }
+  const id = baseLink.identityOf(prof);
+  return { name: id.name, short: id.short, industry: id.industry, source: 'base', version: prof.version || 0 };
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3001;
@@ -254,11 +265,11 @@ function ontologyFresh(dir, kb) {
     }
     try {
       const body = await bodyJson(req); if (!body) return;
-      const { username, password, enterpriseName, logo, industry } = body;
+      const { username, password, industry } = body;
       // 自助注册 = 新建一个企业空间，注册人即该空间的管理员。
       // 若沿用 roleForNewUser（机器上已有种子用户时会给 member），注册者会在引导最后一步
       // 被 /api/enterprise/onboard 的权限检查挡住 403，界面显示完成、服务端没保存，刷新又回引导。
-      const result = createUser({ username, password, enterpriseName, logo, industry, role: 'admin' });
+      const result = createUser({ username, password, industry, role: 'admin' });
       if (!result.ok) { writeErr(400, { ok: false, error: result.error }); return; }
       // 注册成功后自动登录
       const loginResult = authLogin(username, password);
@@ -302,8 +313,11 @@ function ontologyFresh(dir, kb) {
         }
       } catch (e) { /* 自愈失败不影响登录 */ }
     }
+    // 企业主体来自基座 org_profile（只读注入展示字段，用户表不存副本）
+    const ent = await enterpriseFromBase();
+    const outUser = { ...user, enterpriseName: ent.name, enterpriseShort: ent.short, enterpriseSource: ent.source };
     res.writeHead(200, { 'Content-Type': 'application/json;charset=utf-8' });
-    res.end(JSON.stringify({ ok: true, user }));
+    res.end(JSON.stringify({ ok: true, user: outUser }));
     return;
   }
   if (req.method === 'POST' && url === '/api/auth/logout') {
@@ -351,8 +365,6 @@ function ontologyFresh(dir, kb) {
       const r = createUser({
         username,
         password,
-        enterpriseName: meAdm.enterpriseName || '',
-        logo: meAdm.logo || '',
         industry: meAdm.industry || '',
         kb: meAdm.kb || '',
         onboarded: true,
@@ -934,29 +946,36 @@ function ontologyFresh(dir, kb) {
     return res.end(JSON.stringify(r));
   }
 
-  // ── API: 企业设置（读）—— 按当前登录企业用户返回（单企业唯一性）──
+  // ── API: 企业设置（读）—— 企业主体读基座 org_profile（唯一源，docs/418 G8）──
   if (req.method === 'GET' && url === '/api/ontology/enterprise') {
     const user = req.user;
+    const ent = await enterpriseFromBase();
     const data = {
-      name: (user && user.enterpriseName) || '',
-      logo: (user && user.logo) || '',
-      industry: (user && user.industry) || '',
+      name: ent.name,
+      short: ent.short,
+      logo: '',
+      industry: ent.industry,
       kb: (user && user.kb) || '',
       onboarded: !!(user && user.onboarded),
-      hasConfig: !!(user && (user.enterpriseName || user.logo || user.industry)),
+      hasConfig: !!ent.name,
+      source: ent.source,
+      error: ent.error || '',
     };
     res.writeHead(200, { 'Content-Type': 'application/json;charset=utf-8', 'Cache-Control': 'no-cache, no-store, must-revalidate' });
     res.end(JSON.stringify({ ok: true, data }));
     return;
   }
-  // ── API: 企业设置（存：企业名/logo/行业，写回当前登录用户）──
-  // 事件驱动无死角：改行业 → 自动用新行业数据建模（buildIndustry），并把企业唯一 kb
-  // 联动更新到新行业 kb，问答/看板/资产全部跟随。行业名用 kbs.json 注册表全量动态解析。
+  // ── API: 企业设置（存）—— 只改本应用的「知识库所属行业」选择（行业→kb 联动）；
+  //    企业名称/logo/行业主体信息已下沉基座控制台「企业主体」页，不在这里写（docs/418 G8）──
   if (req.method === 'POST' && url === '/api/ontology/enterprise') {
     try {
       const body = await bodyJson(req); if (!body) return;
       const user = req.user;
-      const patch = { enterpriseName: body.name, logo: body.logo, industry: body.industry };
+      if (body.name || body.logo) {
+        writeErr(400, { ok: false, error: '企业主体（名称/logo）已下沉基座：请在基座控制台「企业主体」页维护；本页只切换知识库行业' });
+        return;
+      }
+      const patch = { industry: body.industry };
       let ind = null;
       if (body.industry) {
         const all = listIndustries();
@@ -1037,7 +1056,7 @@ function ontologyFresh(dir, kb) {
       if (!r.ok) { writeErr(500, r); return; }
       // 重置企业字段为未配置 + onboarded=false + kb 清空 → 前端进入引导 onboarding，
       // 下次 onboarding 会用新建/重建的 kb，避免旧中文用户名遗留的 ent_______ 残留。
-      const upd = updateUser(user.username, { enterpriseName: '', logo: '', industry: '', onboarded: false, kb: '' });
+      const upd = updateUser(user.username, { industry: '', onboarded: false, kb: '' });
       res.writeHead(200, { 'Content-Type': 'application/json;charset=utf-8' });
       res.end(JSON.stringify({ ok: true, data: upd.ok ? upd.user : null, reset: r }));
     } catch (err) { writeErr(500, { ok: false, error: String(err.message || err) }); }
@@ -1051,7 +1070,7 @@ function ontologyFresh(dir, kb) {
       const user = req.user;
       if (!canManageEnterprise(user)) { writeErr(403, { ok: false, error: '需要管理员权限', forbidden: true }); return; }
       const upd = updateUser(user.username, {
-        enterpriseName: body.name, logo: body.logo, industry: body.industry,
+        industry: body.industry,
         kb: body.kb || user.kb, onboarded: true,
       });
       if (!upd.ok) { writeErr(500, upd); return; }

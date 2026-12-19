@@ -1,5 +1,5 @@
 // copy_static.mjs — vite build 后补拷贝未被打包的静态资产进 public/
-// 背景（2026-10-19 断链排查）：admin.html 与 food_app/ 放在 web/ 根下，vite 配置 publicDir:false
+// 背景（2026-10-19 断链排查）：admin.html 放在 web/ 根下，vite 配置 publicDir:false
 // 不会把它们带进 public/，而 server 只服务 public/ —— 两者一直被 SPA fallback 用首页 HTML
 // 假活（HTTP 200 但内容是主页），admin 后台与移动端 PWA 实际从未可达。
 // 另：admin.html 原引 bootcdn CDN echarts，内网部署即挂；改引构建产物内的本地副本。
@@ -18,7 +18,6 @@ if (!existsSync(pub)) {
 
 const jobs = [
   { from: join(webRoot, 'admin.html'), to: join(pub, 'admin.html') },
-  { from: join(webRoot, 'food_app'), to: join(pub, 'food_app') },
   { from: join(webRoot, 'src', 'lib', 'echarts.cjs'), to: join(pub, 'assets', 'echarts.min.js') },
 ];
 
@@ -38,10 +37,6 @@ for (const j of jobs) {
 // 自检：拷贝后必须真实存在于 public/
 const mustExist = [
   join(pub, 'admin.html'),
-  join(pub, 'food_app', 'index.html'),
-  join(pub, 'food_app', 'manifest.json'),
-  join(pub, 'food_app', 'icon.svg'),
-  join(pub, 'food_app', 'sw.js'),
   join(pub, 'assets', 'echarts.min.js'),
 ];
 const missing = mustExist.filter((p) => !existsSync(p));
