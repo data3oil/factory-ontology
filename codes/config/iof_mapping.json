@@ -1,6 +1,6 @@
 {
-  "version": "0.1.0",
-  "date": "2026-11-20",
+  "version": "0.2.0",
+  "date": "2026-12-19",
   "target": "IOF Core Ontology (BFO 2020)",
   "iri_prefix": "https://spec.industrialontologies.org/ontology/construct/",
   "source": "https://github.com/iofoundry/ontology",
@@ -54,6 +54,42 @@
       "iof": "SellingBusinessProcess",
       "relation": "skos:relatedMatch",
       "note": "销售单是业务过程的结果记录，不是过程本身。"
+    },
+    {
+      "local": "Food_equipment",
+      "iof": "EquipmentRole",
+      "relation": "skos:closeMatch",
+      "note": "同 Valve_equipment：台账设备固化为类，IOF 中是角色。"
+    },
+    {
+      "local": "Food_products",
+      "iof": "MaterialProductRole",
+      "relation": "skos:closeMatch",
+      "note": "产品是产出角色。"
+    },
+    {
+      "local": "Food_raw_materials",
+      "iof": "RawMaterialRole",
+      "relation": "skos:closeMatch",
+      "note": "原料是投入角色。"
+    },
+    {
+      "local": "Food_batch_ingredient",
+      "iof": "MaterialComponent",
+      "relation": "skos:relatedMatch",
+      "note": "批次配料关联记录，近似组件关系。"
+    },
+    {
+      "local": "Food_batches",
+      "iof": "ManufacturingProcess",
+      "relation": "skos:closeMatch",
+      "note": "批次按过程实例-类型近似映射。"
+    },
+    {
+      "local": "Food_qc",
+      "iof": "MeasurementProcess",
+      "relation": "skos:closeMatch",
+      "note": "质检是测量过程。"
     }
   ]
 }
