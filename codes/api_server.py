@@ -1199,22 +1199,41 @@ _AUDIT_LOCK = _threading.Lock()
 _AUDIT_MAX_BYTES = 10 * 1024 * 1024  # 单文件上限 10MB, 超出轮转归档(防无限增长)
 # 商用级加固(2026-09-24): 归档留存 ≥6 个月(合规留档), 更老的归档才清理。
 _AUDIT_RETENTION_DAYS = int(os.environ.get("FOOD_AUDIT_RETENTION_DAYS", "200"))  # 200 天 > 6 个月
+# 2026-12-21: 归档除留存期外再加数量/总容量上限, 防长期运行体积无限增长。
+# 0 表示不启用该维度(兼容旧部署); 先按留存期删, 再按上限从最旧删到合规。
+_AUDIT_MAX_ARCHIVES = int(os.environ.get("FOOD_AUDIT_MAX_ARCHIVES", "20"))       # 归档个数上限
+_AUDIT_MAX_ARCHIVES_MB = float(os.environ.get("FOOD_AUDIT_MAX_ARCHIVES_MB", "200"))  # 归档总容量上限(MB)
 
 
 def _prune_audit_archives():
-    """清理超过留存期(默认 200 天 ≈ 6.5 个月)的轮转归档; 主日志永不删。"""
+    """清理归档: 先删超留存期(默认200天)的, 再按数量/总容量上限从最旧删; 主日志永不删。"""
     try:
         import glob
         base = os.path.dirname(AUDIT_FILE)
         name = os.path.basename(AUDIT_FILE)
         cutoff = time.time() - _AUDIT_RETENTION_DAYS * 86400
+        archives = []
         for p in glob.glob(os.path.join(base, name + ".*")):
             try:
-                if os.path.getmtime(p) < cutoff:
+                st = os.stat(p)
+                if st.st_mtime < cutoff:
                     os.remove(p)
+                    continue
+                archives.append((st.st_mtime, st.st_size, p))
             except Exception as e:
                 note_swallow("_prune_audit_archives", e)
                 pass
+        # 按 mtime 升序(旧→新), 超限从最旧开始删。
+        archives.sort(key=lambda x: x[0])
+        cap_n = _AUDIT_MAX_ARCHIVES if _AUDIT_MAX_ARCHIVES > 0 else len(archives)
+        cap_bytes = _AUDIT_MAX_ARCHIVES_MB * 1024 * 1024 if _AUDIT_MAX_ARCHIVES_MB > 0 else float("inf")
+        while archives and (len(archives) > cap_n or sum(x[1] for x in archives) > cap_bytes):
+            _, _, p = archives.pop(0)
+            try:
+                os.remove(p)
+            except Exception as e:
+                note_swallow("_prune_audit_archives", e)
+                break  # 删不掉就停, 避免死循环
     except Exception as e:
         note_swallow("_prune_audit_archives", e)
         pass
@@ -1546,7 +1565,7 @@ def auth_sso_status():
     return st
 
 
-@app.get("/api/auth/whoami")
+@app.get("/api/auth/whoami", include_in_schema=False)
 def auth_whoami(request: Request):
     """返回当前请求凭据的主体信息(逐请求校验, 不读任何全局登录态)。"""
     key = _extract_key(request.headers.get("x-api-key", ""), request.headers.get("authorization", ""))
