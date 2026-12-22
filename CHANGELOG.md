@@ -1,6 +1,17 @@
 # Changelog
 
-## [Unreleased] - 2026-12-12
+## [0.6.3] - 2026-12-22
+
+### 行动定义层 / 对象边界门禁 / 口径拆分 / 发布协议（P0–P3，2026-12-22）
+
+- **P0 行动定义层（旁路）**：新增 `codes/actions/inventory_replenish.action.json`、`maintenance_repair.action.json` 与 `codes/action_registry.py`；字段对齐基座 `sanyou-actions/1`（`docs/行动定义层字段映射-20261222.md`）；审批阈值只读 `codes/config/action_policy.json`；状态机 `proposed → validated → approved → executed → audited → closed / reverted`；`inventory_decision`/`maintenance_decision` 结论包装为行动建议；未审批执行拒绝并返回 `action_not_approved`；dry-run 两次同输入结果一致、业务表零写入；审计条含 `action_id`。
+- **P1 对象边界门禁（warn）**：`codes/ontology_check.py` 新增 `_check_object_boundary()` 接入 `run_check()`；规则 `codes/config/object_boundary_rules.json`（五要素至少 2 项、默认不对象化、台账表直搬识别）；存量扫描 67 个误升格候选，清单落 `docs/对象边界误升格候选清单-20261222.md` 待人工裁定；连续两轮零新增后再转 strict。
+- **P2 口径拆分与预检**：新增 `codes/config/metrics/{equipment,inventory}_metrics.json`（`owner`/`version`/`valid_examples`/`value_domain`）；`lexicon.py` 增 `load_dual_lexicon()` 双读存量 `lexicon_factory.json` 与新口径、不改问答主链；新增 `codes/metric_lexicon.py` 运行期依赖检查（对象类/视图/算子/指标/MCP，`strict_mode` 分级）；`dict_asset.py` 增保存期 `validate_only`（不写库，只回冲突与依赖图）；`action_registry.py --dry`；`scripts/pre_push_scan.py --validate-only`；新旧样例逐条记录见 `docs/口径拆分样例对照-20261222.md`。
+- **P3 发布协议与行动 Trace**：新增 `codes/asset_release.py`，每个资产版本目录落 `manifest.json`（版本/摘要/hash/依赖 action/ontology 版本/撤回记录）+ `RELEASE_NOTES.md`；`api_server.py` 快照与回滚接线（回滚追加撤回事件）；三相存量版本已回填；`evidence_chain.py` 只追加 `action_id` 与 `trace`（approval_record + facts），不删原结构、不产出 answer/hit；说明见 `docs/发布协议与行动Trace-20261222.md`。
+- **验收**：新增 `test_action_registry.py`、`test_object_boundary.py`、`test_metrics_split.py`、`test_release_and_trace.py`；`pytest codes/tests -q` 290 passed / 2 skipped；`codes/ontology_check.py --no-build` 退出 0（对象边界 warn，不阻断）；`scripts/verify_evidence_chain.py` PASS；`scripts/pre_push_scan.py` PASS；待办 22 项全部勾选。
+- **入库**：新增人工智能与软件企业示例知识库（`kbs.json` 注册 `ai_software`，新增 `lexicon_ai_software.json`、`ontology_schema_ai_software.json` 与 `data_ai_software/*.csv`）。
+
+### 2026-12-12
 
 ### 修复：外部可控输入把内部状态弄脏（两处）+ 一处测试口径
 
@@ -17,7 +28,7 @@
 **新增回归**：`codes/tests/test_input_hygiene.py`（6 例，两处缺陷各有"先红后绿"断言）。
 本地实测：pytest `273 passed, 2 skipped`；`pre_push_scan` PASS。
 
-## [Unreleased] - 2026-12-10
+### 2026-12-10
 
 ### 修复：双端契约改造代码审查 11 条问题
 
@@ -42,7 +53,7 @@
 - 新门 `scripts/verify_three_stage_wiring.py`（三段候选真进 fusion，先红后绿验过）注册进 `run_all_gates.py`：全部自检门 **28 → 29**，fast **24 → 25**。新增回归测试 `codes/tests/test_three_stage_fixes.py`。
 - 本地实测：全门 **29/29 PASS**，pytest **267 passed + 2 skipped**，`pre_push_scan` PASS（未豁免 0）。
 
-## [Unreleased] - 2026-12-09
+### 2026-12-09
 
 ### 三体协同 · 双端契约改进（D-1 ~ D-5，逐单落盘）
 
@@ -52,7 +63,7 @@
 - D-4 原文证据可回溯：`memory_api.ask_subquestion(..., with_full=True)` 可选回填 `full_text`/`char_span`，`as_candidates()` 放进 evidence 的 `quote`；`FO_EVIDENCE_FULL=1` 默认带全文（关为默认）。探针 `scripts/verify_evidence_full.py` 挂门（`GATES` 23 → 24）。
 - 自检门数量按实测同步：全部 **28** 门（`GATES` 24 + `SLOW_GATES` 4），`--fast` **24** 门。新增门只加不改旧门断言。
 
-## [Unreleased] - 2026-12-05
+### 2026-12-05
 
 ### 文档：补安全策略，README 更正自检门数量
 
@@ -73,7 +84,7 @@
 **工程 · `.gitignore`**
 - 忽略 CodeAgent 工具锁目录 `.codeagent-locks/`（每次运行动态生成，不入库）。
 
-## [Unreleased] - 2026-12-04
+### 2026-12-04
 
 ### 检索：证据层加多跳扩展环（O-SAG2），本体做语义桥
 
@@ -108,7 +119,7 @@ ASCII 词要求词边界、纯数字短串不认（修掉 2026 命中 20 导致�
 **边界**：本轮没建证据级 R@k/AE@k 评测集（用户判断可能已有，另行核查）；上述收益只在构造语料上验证，
 真实召回提升待量尺。
 
-## [Unreleased] - 2026-12-03
+### 2026-12-03
 
 ### 工程补齐：证据链判定层首次纳入自检门（16 门 → 17 门）
 
@@ -153,7 +164,7 @@ chain 携带 `answer` / `hit` 任一字段即视为越权：不挂 `evidence_cha
 
 **实测**：21 门全绿（17 快 + 4 慢），`pytest` 261 passed / 2 skipped，零回归。
 
-## [0.6.3] - 2026-11-23
+### 2026-11-23
 
 ### 安全与界面：补一个能读整机文件的洞，前端版式与企业基座对齐
 
