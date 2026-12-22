@@ -99,6 +99,13 @@ def judge(result):
         reason = "证据未出现在答案文本中，建议人工复核"
 
     # 字段白名单：判定结果只出诊断，不带 answer/hit（防下游把诊断当结论）。
+    # P3：追加行动 trace 节点（只追加字段，不删原结构）：
+    # action_id -> 审批记录 -> 原事实引用；无 action_id 时字段为 None。
+    action_id = result.get("action_id")
+    approval_record = (result.get("approval_record") or result.get("approval_id")
+                       or result.get("decision_record_id") or result.get("record_id"))
+    fact_refs = [{"entity": r.get("entity"), "value": r.get("value"),
+                  "label": r.get("label"), "iri": r.get("iri")} for r in refs]
     return {
         "state": state,
         "confidence": confidence,
@@ -108,6 +115,12 @@ def judge(result):
         "linked": linked,
         "total": len(refs),
         "evidence": refs,
+        "action_id": action_id,
+        "trace": {
+            "action_id": action_id,
+            "approval_record": approval_record,
+            "facts": fact_refs,
+        },
     }
 
 

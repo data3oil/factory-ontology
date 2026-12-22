@@ -101,6 +101,18 @@ def test_cli_validate_returns_json_ok():
     assert doc["ok"] is True and doc["count"] >= 2
 
 
+def test_cli_dry_flag(tmp_path):
+    r = subprocess.run([sys.executable, os.path.join(_CODES, "action_registry.py"),
+                        "--action", "inventory.replenish", "--dry",
+                        "--params", '{"sku":"V01","stock":5,"safety_stock":10,"reorder_qty":5}',
+                        "--audit-db", str(tmp_path / "dry_cli.db")],
+                       cwd=_CODES, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    doc = json.loads(r.stdout)
+    assert doc["ok"] is True and doc["dry_run_requested"] is True
+    assert doc["dry_run"]["writes_business_tables"] is False
+
+
 def test_revert_transition(tmp_path):
     reg = ar.ActionRegistry(audit_db=str(tmp_path / "rev.db"))
     rec = reg.propose("maintenance.repair", {

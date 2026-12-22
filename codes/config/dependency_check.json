@@ -1,0 +1,16 @@
+{
+  "version": "1.0",
+  "note": "运行期依赖检查配置：对象类/数据视图/算子/指标/MCP 五类，strict_mode 分级。",
+  "strict_mode": {
+    "default": "warn",
+    "by_kind": {
+      "classes": "error",
+      "views": "error",
+      "operators": "warn",
+      "metrics": "warn",
+      "mcp": "warn"
+    }
+  },
+  "allowed_operators": ["count", "sum", "avg", "min", "max", "filter"],
+  "allowed_mcp": ["ask", "trace_forward", "trace_reverse", "stats"]
+}

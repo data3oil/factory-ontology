@@ -1,0 +1,39 @@
+{
+  "lexicon": "factory",
+  "version": "1.0.0",
+  "owner": "factory-ontology",
+  "metrics": [
+    {
+      "metric_id": "raw_material_count",
+      "title": "原料品类数",
+      "caliber": "原料台账 raw_materials 表的记录数",
+      "value_domain": {"type": "integer", "min": 0},
+      "owner": "仓储管理员",
+      "version": "1.0.0",
+      "valid_examples": ["有多少种原料", "原料品类总数是多少"],
+      "depends_on": {
+        "classes": ["RawMaterial"],
+        "views": ["valve_raw_materials"],
+        "operators": ["count"],
+        "metrics": [],
+        "mcp": ["stats"]
+      }
+    },
+    {
+      "metric_id": "low_stock_material_count",
+      "title": "低于安全库存原料数",
+      "caliber": "原料台账中 stock 小于 safety_stock 的记录数",
+      "value_domain": {"type": "integer", "min": 0},
+      "owner": "仓储管理员",
+      "version": "1.0.0",
+      "valid_examples": ["哪些原料低于安全库存", "缺料原料有多少种"],
+      "depends_on": {
+        "classes": ["RawMaterial"],
+        "views": ["valve_raw_materials"],
+        "operators": ["count", "filter"],
+        "metrics": ["raw_material_count"],
+        "mcp": ["ask"]
+      }
+    }
+  ]
+}

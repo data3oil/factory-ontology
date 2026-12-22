@@ -3,7 +3,7 @@
 用途: 支撑"企业A 结束导出 → 同行业企业B 导入复用 → 继续累积"的数据资产闭环。
 CLI:
     python dict_asset.py export <kb> [out_dir]
-    python dict_asset.py import <kb> <src_path> [--replace] [--dry-run]
+    python dict_asset.py import <kb> <src_path> [--replace] [--dry-run] [--validate-only]
     python dict_asset.py bundle <kb> [out_dir]
     python dict_asset.py restore <zip_path> [--dry-run]
 
@@ -142,8 +142,11 @@ def export_lexicon(kb, out_dir=None):
     return {"ok": True, "path": os.path.abspath(dst), "stats": stats}
 
 
-def import_lexicon(kb, src_path, mode="merge", dry_run=False):
-    """导入词典到 CONFIG_DIR/lexicon_<kb>.json。"""
+def import_lexicon(kb, src_path, mode="merge", dry_run=False, validate_only=False):
+    """导入词典到 CONFIG_DIR/lexicon_<kb>.json。
+
+    validate_only=True 为保存期预检：不写库，只返回冲突、diff、口径依赖图。
+    """
     incoming = _load_json(src_path, None)
     if incoming is None:
         return {"ok": False, "error": "源词典不存在或无法解析: %s" % src_path}
@@ -183,6 +186,35 @@ def import_lexicon(kb, src_path, mode="merge", dry_run=False):
         if isinstance(v, dict):
             stats[key] = len(v)
 
+    if validate_only:
+        conflicts = []
+        for key, items in (diff.get("changed") or {}).items():
+            for w, old, new in items:
+                conflicts.append({"key": key, "word": w, "base": old, "incoming": new})
+        for key, words in (diff.get("added") or {}).items():
+            for w in words:
+                conflicts.append({"key": key, "word": w, "base": None, "incoming": True})
+        try:
+            import metric_lexicon as _ml
+            dep = _ml.check_runtime_dependencies()
+        except Exception as e:  # 预检自身失败也要可见，不静默吞掉
+            dep = {"ok": False, "issues": [{"severity": "error", "kind": "python",
+                                            "ref": type(e).__name__, "message": str(e)}],
+                   "dependency_graph": {}}
+        return {
+            "ok": bool(dep.get("ok")),
+            "validate_only": True,
+            "wrote": False,
+            "mode": mode,
+            "dry_run": True,
+            "diff": diff,
+            "conflicts": conflicts,
+            "dependency_graph": dep.get("dependency_graph") or {},
+            "dependency_issues": dep.get("issues") or [],
+            "target": os.path.abspath(target),
+            "stats": stats,
+        }
+
     backup = None
     if not dry_run:
         _assert_not_public_layer(target)   # 分层守卫: 工厂层不得写入只读的公共层
@@ -196,6 +228,8 @@ def import_lexicon(kb, src_path, mode="merge", dry_run=False):
 
     return {
         "ok": True,
+        "validate_only": False,
+        "wrote": not dry_run,
         "mode": mode,
         "dry_run": dry_run,
         "diff": diff,
@@ -326,7 +360,8 @@ def main():
         kb, src = rest[0], rest[1]
         mode = "replace" if "--replace" in rest else "merge"
         dry = "--dry-run" in rest
-        result = import_lexicon(kb, src, mode=mode, dry_run=dry)
+        validate_only = "--validate-only" in rest
+        result = import_lexicon(kb, src, mode=mode, dry_run=dry, validate_only=validate_only)
     elif action == "bundle":
         if not rest:
             print(__doc__)

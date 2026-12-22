@@ -178,6 +178,59 @@ def merge_lexicon(old, new):
     return out
 
 
+def get_metric_defs(metrics_dir=None):
+    """P2：读取 config/metrics/*.json 口径定义（不写回 legacy）。"""
+    import os
+    try:
+        from metric_lexicon import load_metric_defs
+    except ImportError:
+        import importlib.util as _ilu
+        _p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "metric_lexicon.py")
+        _spec = _ilu.spec_from_file_location("_fo_metric_lexicon", _p)
+        if _spec is None or _spec.loader is None:
+            return []
+        _mod = _ilu.module_from_spec(_spec)
+        _spec.loader.exec_module(_mod)
+        load_metric_defs = _mod.load_metric_defs
+    metrics, _errors, _sources = load_metric_defs(metrics_dir)
+    return metrics
+
+
+def load_dual_lexicon(legacy_path=None, metrics_dir=None):
+    """P2：先双读再迁移；legacy（lexicon_factory.json）与 config/metrics/*.json 并存。
+
+    只返回合并视图与冲突，不写回任何文件，不改变现有问答主链。
+    """
+    import json as _json
+    import os as _os
+    legacy_path = legacy_path or _os.path.join(
+        _os.path.dirname(_os.path.abspath(__file__)), "config", "lexicon_factory.json")
+    legacy = {}
+    legacy_exists = _os.path.exists(legacy_path)
+    if legacy_exists:
+        try:
+            with open(legacy_path, encoding="utf-8") as f:
+                legacy = _json.load(f) or {}
+        except (OSError, ValueError):
+            legacy = {}
+    metrics = get_metric_defs(metrics_dir)
+    conflicts = []
+    legacy_metrics = legacy.get("metrics") if isinstance(legacy, dict) else None
+    if isinstance(legacy_metrics, dict):
+        by_id = {m.get("metric_id"): m for m in metrics if isinstance(m, dict)}
+        for mid, old in legacy_metrics.items():
+            if mid in by_id and isinstance(old, dict) and old.get("caliber") != by_id[mid].get("caliber"):
+                conflicts.append({"metric_id": mid, "legacy": old.get("caliber"),
+                                  "new": by_id[mid].get("caliber")})
+    return {
+        "legacy": legacy,
+        "legacy_exists": legacy_exists,
+        "legacy_keys": sorted(legacy.keys()) if isinstance(legacy, dict) else [],
+        "metrics": metrics,
+        "conflicts": conflicts,
+    }
+
+
 if __name__ == "__main__":
     # 自检：打印各词典条目数，确认与收敛前一致。
     print("synonym_groups:", len(get_synonym_groups()))

@@ -226,7 +226,11 @@ def report(title, hits):
 def main(argv):
     mode = "worktree"
     strict = "--strict" in argv
-    if "--all" in argv:
+    validate_only = "--validate-only" in argv
+    if validate_only:
+        mode = "worktree"      # 仅校验不保存：只扫当前工作区，不写任何报告/缓存/文件
+        print("仅校验不保存模式：只检查当前工作区，不写任何文件")
+    elif "--all" in argv:
         mode = "all"
     elif "--history" in argv:
         mode = "history"

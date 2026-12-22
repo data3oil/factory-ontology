@@ -588,6 +588,7 @@ def _cli(argv=None):
     ap.add_argument("--validate", action="store_true", help="校验 actions/*.action.json 与引用对象/属性")
     ap.add_argument("--decision", choices=["inventory", "maintenance", "inventory_decision", "maintenance_decision"])
     ap.add_argument("--action", help="直接对某个 action_id 做 dry-run")
+    ap.add_argument("--dry", action="store_true", help="仅 dry-run（不审批、不执行、不写业务表）")
     ap.add_argument("--params", default="{}", help="JSON 参数对象")
     ap.add_argument("--audit-db", default=None, help="可选审计账本路径（默认临时库）")
     args = ap.parse_args(argv)
@@ -616,7 +617,8 @@ def _cli(argv=None):
             reg = ActionRegistry(audit_db=args.audit_db)
             rec = reg.propose(args.action, params)
             rec = reg.validate(rec["record_id"])
-            results = {"ok": True, "action_id": args.action,
+            results = {"ok": True, "dry_run_requested": bool(args.dry),
+                       "action_id": args.action,
                        "record": rec, "dry_run": reg.dry_run(rec["record_id"])}
             print(json.dumps(results, ensure_ascii=False, indent=2))
             return 0

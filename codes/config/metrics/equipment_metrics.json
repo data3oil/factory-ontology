@@ -1,0 +1,39 @@
+{
+  "lexicon": "factory",
+  "version": "1.0.0",
+  "owner": "factory-ontology",
+  "metrics": [
+    {
+      "metric_id": "equipment_count",
+      "title": "设备总数",
+      "caliber": "设备台账 equipment 表的记录数",
+      "value_domain": {"type": "integer", "min": 0},
+      "owner": "设备管理员",
+      "version": "1.0.0",
+      "valid_examples": ["有多少台设备", "设备总数是多少"],
+      "depends_on": {
+        "classes": ["Equipment"],
+        "views": ["valve_equipment"],
+        "operators": ["count"],
+        "metrics": [],
+        "mcp": ["stats"]
+      }
+    },
+    {
+      "metric_id": "equipment_alarm_count",
+      "title": "报警设备数",
+      "caliber": "设备台账中 status 为 alarm 的记录数",
+      "value_domain": {"type": "integer", "min": 0},
+      "owner": "设备管理员",
+      "version": "1.0.0",
+      "valid_examples": ["有几台设备报警", "报警设备有多少台"],
+      "depends_on": {
+        "classes": ["Equipment"],
+        "views": ["valve_equipment"],
+        "operators": ["count", "filter"],
+        "metrics": ["equipment_count"],
+        "mcp": ["ask"]
+      }
+    }
+  ]
+}

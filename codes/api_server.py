@@ -2621,7 +2621,20 @@ def _asset_snapshot(kb="food"):
         copied["knowledge"] = False
     h = _hash_dir(vdir)
     man = _asset_manifest(kb)
-    man[version] = {"hash": h, "created": datetime.now().isoformat(), "assets": copied}
+    entry = {"hash": h, "created": datetime.now().isoformat(), "assets": copied}
+    try:
+        import asset_release as _ar
+        rel = _ar.write_release(vdir, kb, version, assets=copied, hash=h,
+                                created=entry["created"])
+        entry.update({
+            "summary": rel.get("summary"),
+            "depends_on_actions": rel.get("depends_on_actions") or [],
+            "ontology_version": rel.get("ontology_version"),
+            "withdrawn": rel.get("withdrawn") or {"is_withdrawn": False, "events": []},
+        })
+    except Exception as e:
+        note_swallow("_asset_snapshot", e)
+    man[version] = entry
     _asset_save_manifest(man, kb)
     _asset_set_active(version, kb)
     return version, h
@@ -2653,9 +2666,26 @@ def _asset_rollback(version, kb="food"):
         shutil.rmtree(kbd, ignore_errors=True)
         os.makedirs(kbd, exist_ok=True)
         shutil.copytree(sp, kbd, dirs_exist_ok=True)
+    prev = _asset_active(kb)
     _asset_set_active(version, kb)
     # 失效缓存, 下次 /api/ask 加载回滚后的本体(统一失效: ctx + BM25/向量索引)
     _invalidate_kb(kb)
+    try:
+        import asset_release as _ar
+        if prev and prev != version:
+            pvdir = os.path.join(_asset_dir(kb), prev)
+            upd = _ar.set_withdrawn(pvdir, True, "回滚到 %s" % version)
+            if upd is not None and isinstance(man.get(prev), dict):
+                man[prev]["withdrawn"] = upd.get("withdrawn")
+                _asset_save_manifest(man, kb)
+        tvdir = os.path.join(_asset_dir(kb), version)
+        if _ar.read_release(tvdir) is not None:
+            upd = _ar.set_withdrawn(tvdir, False)
+            if upd is not None and isinstance(man.get(version), dict):
+                man[version]["withdrawn"] = upd.get("withdrawn")
+                _asset_save_manifest(man, kb)
+    except Exception as e:
+        note_swallow("_asset_rollback", e)
     return version
 
 
