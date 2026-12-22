@@ -1,0 +1,544 @@
+{
+  "version": "1.0",
+  "name": "人工智能与软件企业本体",
+  "entities": [
+    {
+      "id": "Ai_customers",
+      "label": "客户",
+      "table": "ai_customers",
+      "key": "id",
+      "domain": "销售域",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "string",
+          "role": "identifier",
+          "required": true,
+          "label": "编号",
+          "definition": "客户的编号。"
+        },
+        {
+          "name": "customer_name",
+          "type": "string",
+          "role": "text",
+          "label": "客户名称",
+          "definition": "客户的客户名称。"
+        },
+        {
+          "name": "region",
+          "type": "string",
+          "role": "text",
+          "label": "区域",
+          "definition": "客户的区域。"
+        },
+        {
+          "name": "industry",
+          "type": "string",
+          "role": "text",
+          "label": "行业",
+          "definition": "客户的行业。"
+        },
+        {
+          "name": "contact",
+          "type": "string",
+          "role": "text",
+          "label": "联系方式",
+          "definition": "客户的联系方式。"
+        },
+        {
+          "name": "level",
+          "type": "string",
+          "role": "category",
+          "label": "等级",
+          "definition": "客户的等级。"
+        }
+      ],
+      "definition": "销售域中的客户，数据来源于 ai_customers 表，以 id 唯一标识，记录customer_name、region、industry、contact、level等信息。"
+    },
+    {
+      "id": "Ai_employees",
+      "label": "员工",
+      "table": "ai_employees",
+      "key": "id",
+      "domain": "业务域",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "string",
+          "role": "identifier",
+          "required": true,
+          "label": "编号",
+          "definition": "员工的编号。"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "role": "text",
+          "label": "员工姓名",
+          "definition": "员工的名称。"
+        },
+        {
+          "name": "role",
+          "type": "string",
+          "role": "text",
+          "label": "岗位",
+          "definition": "员工的role。"
+        },
+        {
+          "name": "skill_set",
+          "type": "string",
+          "role": "text",
+          "label": "技能",
+          "definition": "员工的skill_set。"
+        },
+        {
+          "name": "level",
+          "type": "string",
+          "role": "category",
+          "label": "等级",
+          "definition": "员工的等级。"
+        },
+        {
+          "name": "project_id",
+          "type": "string",
+          "role": "reference",
+          "label": "项目编号",
+          "definition": "员工的project编号。"
+        }
+      ],
+      "definition": "业务域中的员工，数据来源于 ai_employees 表，以 id 唯一标识，记录name、role、skill_set、level、project_id等信息。"
+    },
+    {
+      "id": "Ai_products",
+      "label": "产品",
+      "table": "ai_products",
+      "key": "id",
+      "domain": "生产域",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "string",
+          "role": "identifier",
+          "required": true,
+          "label": "编号",
+          "definition": "产品的编号。"
+        },
+        {
+          "name": "product_name",
+          "type": "string",
+          "role": "text",
+          "label": "产品名称",
+          "definition": "产品的产品名称。"
+        },
+        {
+          "name": "product_type",
+          "type": "string",
+          "role": "category",
+          "label": "产品类型",
+          "definition": "产品的product类型。"
+        },
+        {
+          "name": "tech_stack",
+          "type": "string",
+          "role": "text",
+          "label": "技术栈",
+          "definition": "产品的tech_stack。"
+        },
+        {
+          "name": "target_industry",
+          "type": "string",
+          "role": "text",
+          "label": "目标行业",
+          "definition": "产品的target行业。"
+        },
+        {
+          "name": "price",
+          "type": "number",
+          "role": "measure",
+          "label": "价格",
+          "definition": "产品的价格。"
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "role": "category",
+          "label": "状态",
+          "definition": "产品的状态。"
+        }
+      ],
+      "definition": "生产域中的产品，数据来源于 ai_products 表，以 id 唯一标识，记录product_name、product_type、tech_stack、target_industry、price等信息。"
+    },
+    {
+      "id": "Ai_projects",
+      "label": "项目",
+      "table": "ai_projects",
+      "key": "id",
+      "domain": "销售域",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "string",
+          "role": "identifier",
+          "required": true,
+          "label": "编号",
+          "definition": "项目的编号。"
+        },
+        {
+          "name": "project_name",
+          "type": "string",
+          "role": "text",
+          "label": "project名称",
+          "definition": "项目的project名称。"
+        },
+        {
+          "name": "product_id",
+          "type": "string",
+          "role": "reference",
+          "label": "产品编号",
+          "definition": "项目的产品编号。"
+        },
+        {
+          "name": "customer_id",
+          "type": "string",
+          "role": "reference",
+          "label": "客户编号",
+          "definition": "项目的客户编号。"
+        },
+        {
+          "name": "stage",
+          "type": "string",
+          "role": "measure",
+          "label": "阶段",
+          "definition": "项目的stage。"
+        },
+        {
+          "name": "start_date",
+          "type": "date",
+          "role": "category",
+          "label": "开始日期",
+          "definition": "项目的开始date。"
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "role": "category",
+          "label": "结束日期",
+          "definition": "项目的结束date。"
+        },
+        {
+          "name": "contract_amount",
+          "type": "number",
+          "role": "measure",
+          "label": "合同金额",
+          "definition": "项目的contract金额。"
+        },
+        {
+          "name": "delivery_status",
+          "type": "string",
+          "role": "category",
+          "label": "交付状态",
+          "definition": "项目的delivery状态。"
+        }
+      ],
+      "definition": "销售域中的项目，数据来源于 ai_projects 表，以 id 唯一标识，记录project_name、product_id、customer_id、stage、start_date等信息。"
+    }
+  ],
+  "relations": [
+    {
+      "id": "ai_employees_project_id",
+      "from": "Ai_employees",
+      "to": "Ai_projects",
+      "fk": "ai_employees.project_id",
+      "cardinality": "N:1",
+      "label": "关联项目",
+      "auto": true,
+      "source": "fk"
+    },
+    {
+      "id": "ai_projects_product_id",
+      "from": "Ai_projects",
+      "to": "Ai_products",
+      "fk": "ai_projects.product_id",
+      "cardinality": "N:1",
+      "label": "生产产品",
+      "auto": true,
+      "source": "fk"
+    },
+    {
+      "id": "ai_projects_customer_id",
+      "from": "Ai_projects",
+      "to": "Ai_customers",
+      "fk": "ai_projects.customer_id",
+      "cardinality": "N:1",
+      "label": "售予客户",
+      "auto": true,
+      "source": "fk"
+    }
+  ],
+  "constraints": [
+    {
+      "type": "unique",
+      "on": "Ai_customers.id",
+      "msg": "Ai_customers 主键 id 唯一"
+    },
+    {
+      "type": "unique",
+      "on": "Ai_employees.id",
+      "msg": "Ai_employees 主键 id 唯一"
+    },
+    {
+      "type": "unique",
+      "on": "Ai_products.id",
+      "msg": "Ai_products 主键 id 唯一"
+    },
+    {
+      "type": "unique",
+      "on": "Ai_projects.id",
+      "msg": "Ai_projects 主键 id 唯一"
+    }
+  ],
+  "_entities": {
+    "Ai_customers": {
+      "id": "Ai_customers",
+      "label": "客户",
+      "table": "ai_customers",
+      "key": "id",
+      "domain": "销售域",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "string",
+          "role": "identifier",
+          "required": true,
+          "label": "编号",
+          "definition": "客户的编号。"
+        },
+        {
+          "name": "customer_name",
+          "type": "string",
+          "role": "text",
+          "label": "客户名称",
+          "definition": "客户的客户名称。"
+        },
+        {
+          "name": "region",
+          "type": "string",
+          "role": "text",
+          "label": "区域",
+          "definition": "客户的区域。"
+        },
+        {
+          "name": "industry",
+          "type": "string",
+          "role": "text",
+          "label": "行业",
+          "definition": "客户的行业。"
+        },
+        {
+          "name": "contact",
+          "type": "string",
+          "role": "text",
+          "label": "联系方式",
+          "definition": "客户的联系方式。"
+        },
+        {
+          "name": "level",
+          "type": "string",
+          "role": "category",
+          "label": "等级",
+          "definition": "客户的等级。"
+        }
+      ],
+      "definition": "销售域中的客户，数据来源于 ai_customers 表，以 id 唯一标识，记录customer_name、region、industry、contact、level等信息。"
+    },
+    "Ai_employees": {
+      "id": "Ai_employees",
+      "label": "员工",
+      "table": "ai_employees",
+      "key": "id",
+      "domain": "业务域",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "string",
+          "role": "identifier",
+          "required": true,
+          "label": "编号",
+          "definition": "员工的编号。"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "role": "text",
+          "label": "员工姓名",
+          "definition": "员工的名称。"
+        },
+        {
+          "name": "role",
+          "type": "string",
+          "role": "text",
+          "label": "岗位",
+          "definition": "员工的role。"
+        },
+        {
+          "name": "skill_set",
+          "type": "string",
+          "role": "text",
+          "label": "技能",
+          "definition": "员工的skill_set。"
+        },
+        {
+          "name": "level",
+          "type": "string",
+          "role": "category",
+          "label": "等级",
+          "definition": "员工的等级。"
+        },
+        {
+          "name": "project_id",
+          "type": "string",
+          "role": "reference",
+          "label": "项目编号",
+          "definition": "员工的project编号。"
+        }
+      ],
+      "definition": "业务域中的员工，数据来源于 ai_employees 表，以 id 唯一标识，记录name、role、skill_set、level、project_id等信息。"
+    },
+    "Ai_products": {
+      "id": "Ai_products",
+      "label": "产品",
+      "table": "ai_products",
+      "key": "id",
+      "domain": "生产域",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "string",
+          "role": "identifier",
+          "required": true,
+          "label": "编号",
+          "definition": "产品的编号。"
+        },
+        {
+          "name": "product_name",
+          "type": "string",
+          "role": "text",
+          "label": "产品名称",
+          "definition": "产品的产品名称。"
+        },
+        {
+          "name": "product_type",
+          "type": "string",
+          "role": "category",
+          "label": "产品类型",
+          "definition": "产品的product类型。"
+        },
+        {
+          "name": "tech_stack",
+          "type": "string",
+          "role": "text",
+          "label": "技术栈",
+          "definition": "产品的tech_stack。"
+        },
+        {
+          "name": "target_industry",
+          "type": "string",
+          "role": "text",
+          "label": "目标行业",
+          "definition": "产品的target行业。"
+        },
+        {
+          "name": "price",
+          "type": "number",
+          "role": "measure",
+          "label": "价格",
+          "definition": "产品的价格。"
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "role": "category",
+          "label": "状态",
+          "definition": "产品的状态。"
+        }
+      ],
+      "definition": "生产域中的产品，数据来源于 ai_products 表，以 id 唯一标识，记录product_name、product_type、tech_stack、target_industry、price等信息。"
+    },
+    "Ai_projects": {
+      "id": "Ai_projects",
+      "label": "项目",
+      "table": "ai_projects",
+      "key": "id",
+      "domain": "销售域",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "string",
+          "role": "identifier",
+          "required": true,
+          "label": "编号",
+          "definition": "项目的编号。"
+        },
+        {
+          "name": "project_name",
+          "type": "string",
+          "role": "text",
+          "label": "project名称",
+          "definition": "项目的project名称。"
+        },
+        {
+          "name": "product_id",
+          "type": "string",
+          "role": "reference",
+          "label": "产品编号",
+          "definition": "项目的产品编号。"
+        },
+        {
+          "name": "customer_id",
+          "type": "string",
+          "role": "reference",
+          "label": "客户编号",
+          "definition": "项目的客户编号。"
+        },
+        {
+          "name": "stage",
+          "type": "string",
+          "role": "measure",
+          "label": "阶段",
+          "definition": "项目的stage。"
+        },
+        {
+          "name": "start_date",
+          "type": "date",
+          "role": "category",
+          "label": "开始日期",
+          "definition": "项目的开始date。"
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "role": "category",
+          "label": "结束日期",
+          "definition": "项目的结束date。"
+        },
+        {
+          "name": "contract_amount",
+          "type": "number",
+          "role": "measure",
+          "label": "合同金额",
+          "definition": "项目的contract金额。"
+        },
+        {
+          "name": "delivery_status",
+          "type": "string",
+          "role": "category",
+          "label": "交付状态",
+          "definition": "项目的delivery状态。"
+        }
+      ],
+      "definition": "销售域中的项目，数据来源于 ai_projects 表，以 id 唯一标识，记录project_name、product_id、customer_id、stage、start_date等信息。"
+    }
+  },
+  "label": "人工智能与软件企业",
+  "prefix": "aisw"
+}

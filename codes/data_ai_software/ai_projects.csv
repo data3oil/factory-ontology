@@ -1,0 +1,4 @@
+﻿id,project_name,product_id,customer_id,stage,start_date,end_date,contract_amount,delivery_status
+PR001,徐闻工区初至拾取示范,P001,C001,验收,2025-01-10,2026-06-30,480000,已交付
+PR002,精密零件视觉质检,P002,C002,实施,2026-02-01,2026-09-30,320000,在实施
+PR003,装备设备预测性维护,P004,C003,售前,2026-05-15,2026-12-31,260000,洽谈中

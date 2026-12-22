@@ -271,6 +271,20 @@
       "name": "demo_power",
       "icon": "演示",
       "demo": true
+    },
+    "ai_software": {
+      "name": "人工智能与软件企业",
+      "icon": "AI软件",
+      "examples": [
+        "有哪些AI产品",
+        "项目总数",
+        "客户分布在哪些行业",
+        "在实施项目有哪些",
+        "员工技能有哪些"
+      ],
+      "data_dir": "data_ai_software",
+      "lexicon": "lexicon_ai_software.json",
+      "nt": "output/ai_software.nt"
     }
   }
 }

@@ -1,0 +1,5 @@
+﻿id,product_name,product_type,tech_stack,target_industry,price,status
+P001,地震初至拾取软件,工业AI软件,Vision Transformer + 物理约束,油气勘探,280000,在售
+P002,工业质检视觉平台,工业AI软件,CNN + 小样本学习,通用制造,160000,在售
+P003,企业知识库问答系统,软件平台,检索增强 + 图谱推理,政务与企业,120000,在售
+P004,设备预测性维护平台,工业软件,时序模型 + 规则引擎,能源与制造,210000,在售
