@@ -182,7 +182,8 @@ class AuditChain:
 
     def record_decision(self, *, scenario: str, reasoning: str, outcome: str,
                         category: str = "general", entities=None,
-                        confidence: float = 0.5, metadata=None) -> int:
+                        confidence: float = 0.5, metadata=None,
+                        action_id: str = "") -> int:
         """记录一条决策(一等公民)。返回 ledger id。
 
         scenario  决策场景(如"阀门选型")
@@ -205,6 +206,8 @@ class AuditChain:
             "entities": list(entities or []),
             "confidence": float(confidence),
         }
+        if action_id:
+            payload["action_id"] = str(action_id)
         if metadata:
             payload["metadata"] = metadata
         return self._append("decision", payload)

@@ -1,0 +1,18 @@
+{
+  "version": "1.0",
+  "note": "行动审批阈值单一配置源；action 定义只引用 key，不写死数值。",
+  "actions": {
+    "inventory.replenish": {
+      "threshold_key": "min_reorder_qty_for_approval",
+      "min_reorder_qty_for_approval": 5,
+      "role": "仓储主管",
+      "always_require_approval": true
+    },
+    "maintenance.repair": {
+      "threshold_key": "min_score_for_approval",
+      "min_score_for_approval": 3,
+      "role": "设备主管",
+      "always_require_approval": true
+    }
+  }
+}

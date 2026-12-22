@@ -1,0 +1,32 @@
+{
+  "version": "1.0",
+  "mode": "warn",
+  "strict_after_zero_rounds": 2,
+  "note": "对象边界门禁规则：默认不对象化；warn 模式只出候选清单供人工裁定，连续两轮零新增后再转 strict。",
+  "min_signals": 2,
+  "criteria": {
+    "identity": {
+      "any_attrs": ["id", "key", "code"],
+      "any_attr_suffix": ["_id"]
+    },
+    "lifecycle": {
+      "any_attrs": ["status", "state", "stage", "result", "qc_result", "produce_date", "sale_date", "check_date", "start_date", "end_date", "next_maintenance", "last_maintenance"]
+    },
+    "owner": {
+      "any_attrs": ["owner", "checker", "operator", "manager", "responsible", "team", "supplier", "customer_id", "employee_id"]
+    },
+    "relation": {
+      "any_attr_suffix": ["_id"]
+    },
+    "auditable": {
+      "any_attrs": ["checker", "result", "qc_result", "created_at", "updated_at", "domain"]
+    }
+  },
+  "non_object_patterns": [
+    "__.+$",
+    "(?i)(?:^|_)(?:status|state|code_value|value|result|report_row|row|output|rule)$"
+  ],
+  "ledger_table_patterns": [
+    "(?i)(?:^|_)(?:ledger|log|audit|records?|report_rows?)$"
+  ]
+}

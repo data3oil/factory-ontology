@@ -1,0 +1,55 @@
+{
+  "action_id": "maintenance.repair",
+  "version": "1.0.0",
+  "title": "优先检修行动建议",
+  "description": "把 maintenance_decision 的检修结论包装成可审批的行动建议；dry-run 只回执，不写设备台账。",
+  "target_kind": "Equipment",
+  "target_attributes": ["status", "device_name"],
+  "preconditions": [
+    {
+      "kind": "decision",
+      "decision": "maintenance_decision",
+      "when": "action != '无需处理'"
+    }
+  ],
+  "params": {
+    "id": {"type": "string", "required": true},
+    "name": {"type": "string", "required": true},
+    "score": {"type": "number", "required": true},
+    "status": {"type": "string", "required": false},
+    "priority": {"type": "string", "required": false},
+    "action": {"type": "string", "required": true},
+    "reasons": {"type": "array", "required": false}
+  },
+  "effects": [
+    {
+      "kind": "suggestion",
+      "attr": "status",
+      "value_from": "params.action",
+      "note": "只输出优先检修建议，不直接修改设备状态"
+    }
+  ],
+  "impact_scope": {
+    "objects": ["Equipment"],
+    "tables": [],
+    "write": false
+  },
+  "approval_policy": {
+    "config": "config/action_policy.json",
+    "key": "maintenance.repair",
+    "threshold_key": "min_score_for_approval",
+    "threshold_param": "score"
+  },
+  "dry_run": {
+    "supported": true,
+    "writes_business_tables": false
+  },
+  "compensate": {
+    "mode": "none",
+    "why": "建议类动作无业务写入，无需补偿"
+  },
+  "audit": {
+    "decision_record": true,
+    "action_id": "maintenance.repair"
+  }
+}

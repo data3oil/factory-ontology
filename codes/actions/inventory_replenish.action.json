@@ -1,0 +1,53 @@
+{
+  "action_id": "inventory.replenish",
+  "version": "1.0.0",
+  "title": "库存补货建议",
+  "description": "把 inventory_decision 的补货结论包装成可审批的行动建议；dry-run 只回执，不写台账。",
+  "target_kind": "RawMaterial",
+  "target_attributes": ["stock", "part_name"],
+  "preconditions": [
+    {
+      "kind": "decision",
+      "decision": "inventory_decision",
+      "when": "action == '补货'"
+    }
+  ],
+  "params": {
+    "sku": {"type": "string", "required": true},
+    "stock": {"type": "integer", "required": true},
+    "safety_stock": {"type": "integer", "required": true},
+    "reorder_qty": {"type": "integer", "required": true},
+    "industry": {"type": "string", "required": false}
+  },
+  "effects": [
+    {
+      "kind": "suggestion",
+      "attr": "stock",
+      "value_from": "params.reorder_qty",
+      "note": "只输出补货建议，不直接修改库存台账"
+    }
+  ],
+  "impact_scope": {
+    "objects": ["RawMaterial"],
+    "tables": [],
+    "write": false
+  },
+  "approval_policy": {
+    "config": "config/action_policy.json",
+    "key": "inventory.replenish",
+    "threshold_key": "min_reorder_qty_for_approval",
+    "threshold_param": "reorder_qty"
+  },
+  "dry_run": {
+    "supported": true,
+    "writes_business_tables": false
+  },
+  "compensate": {
+    "mode": "none",
+    "why": "建议类动作无业务写入，无需补偿"
+  },
+  "audit": {
+    "decision_record": true,
+    "action_id": "inventory.replenish"
+  }
+}

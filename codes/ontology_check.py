@@ -507,6 +507,132 @@ def _check_consistency(codes_dir, smoke_triples, smoke_tables=None):
     return {"issues": issues, "stats": dict(stats)}
 
 
+# ═════════════════════════ P1 对象边界门禁 ═════════════════════════
+_DEFAULT_BOUNDARY_RULES = {
+    "version": "1.0",
+    "mode": "warn",
+    "strict_after_zero_rounds": 2,
+    "min_signals": 2,
+    "criteria": {
+        "identity": {"any_attrs": ["id", "key", "code"], "any_attr_suffix": ["_id"]},
+        "lifecycle": {"any_attrs": ["status", "state", "stage", "result", "result", "qc_result"]},
+        "owner": {"any_attrs": ["owner", "checker", "operator", "manager", "responsible", "team", "supplier"]},
+        "relation": {"any_attr_suffix": ["_id"]},
+        "auditable": {"any_attrs": ["checker", "result", "qc_result", "created_at", "updated_at", "domain"]},
+    },
+    "non_object_patterns": ["__.+$"],
+    "ledger_table_patterns": [],
+}
+
+
+def _load_boundary_rules(codes_dir):
+    path = os.path.join(codes_dir, "config", "object_boundary_rules.json")
+    if not os.path.isfile(path):
+        return dict(_DEFAULT_BOUNDARY_RULES), ["[对象边界] config/object_boundary_rules.json 缺失，使用内置默认规则"]
+    try:
+        with open(path, encoding="utf-8") as f:
+            rules = json.load(f)
+        if not isinstance(rules, dict):
+            return dict(_DEFAULT_BOUNDARY_RULES), ["[对象边界] 规则文件顶层非对象，使用内置默认规则"]
+        merged = dict(_DEFAULT_BOUNDARY_RULES)
+        merged.update(rules)
+        return merged, []
+    except (json.JSONDecodeError, OSError) as e:
+        return dict(_DEFAULT_BOUNDARY_RULES), [f"[对象边界] 规则文件解析失败 {e}，使用内置默认规则"]
+
+
+def _boundary_signals(entity, rules):
+    attrs = [str(a.get("name") or "") for a in (entity.get("attributes") or [])
+             if isinstance(a, dict) and a.get("name")]
+    low = [a.lower() for a in attrs]
+    signals = []
+    for name, spec in (rules.get("criteria") or {}).items():
+        hit = False
+        for want in spec.get("any_attrs") or []:
+            if str(want).lower() in low:
+                hit = True
+                break
+        if not hit:
+            for suf in spec.get("any_attr_suffix") or []:
+                if any(a.endswith(str(suf).lower()) for a in low):
+                    hit = True
+                    break
+        if hit:
+            signals.append(name)
+    return signals
+
+
+def _check_object_boundary(codes_dir, tracked=None):
+    """P1：对象边界门禁（默认 warn）。扫描存量 schema，产出误升格候选清单。"""
+    rules, load_issues = _load_boundary_rules(codes_dir)
+    issues = [("info", m) for m in load_issues]
+    stats = {"schemas": 0, "classes": 0, "candidates": 0, "mode": "warn"}
+    candidates = []
+    cfg_dir = os.path.join(codes_dir, "config")
+    min_signals = int(rules.get("min_signals") or 2)
+    non_obj_res = []
+    for pat in rules.get("non_object_patterns") or []:
+        try:
+            non_obj_res.append((pat, re.compile(str(pat))))
+        except re.error as e:
+            issues.append(("info", f"[对象边界] 非对象化规则正则无效 {pat}: {e}"))
+    table_res = []
+    for pat in rules.get("ledger_table_patterns") or []:
+        try:
+            table_res.append((pat, re.compile(str(pat))))
+        except re.error as e:
+            issues.append(("info", f"[对象边界] 台账表规则正则无效 {pat}: {e}"))
+
+    if os.path.isdir(cfg_dir):
+        for fn in sorted(os.listdir(cfg_dir)):
+            if not (fn.startswith("ontology_schema") and fn.endswith(".json")):
+                continue
+            stats["schemas"] += 1
+            try:
+                with open(os.path.join(cfg_dir, fn), encoding="utf-8") as f:
+                    doc = json.load(f)
+            except (json.JSONDecodeError, OSError) as e:
+                issues.append(("minor", f"[对象边界] {fn} 解析失败: {e}"))
+                continue
+            for ent in doc.get("entities") or []:
+                if not isinstance(ent, dict) or not ent.get("id"):
+                    continue
+                cid = str(ent["id"])
+                table = str(ent.get("table") or "")
+                stats["classes"] += 1
+                sig = _boundary_signals(ent, rules)
+                reasons = []
+                if len(sig) < min_signals:
+                    reasons.append(f"五要素仅满足 {len(sig)} 项(<{min_signals})")
+                for pat, rx in non_obj_res:
+                    if rx.search(cid):
+                        reasons.append(f"命中默认不对象化模式 {pat}")
+                        break
+                for pat, rx in table_res:
+                    if table and rx.search(table):
+                        reasons.append(f"命中台账表直搬模式 {pat}")
+                        break
+                if reasons:
+                    candidates.append({
+                        "schema": fn, "class": cid, "table": table,
+                        "signals": sorted(sig), "reasons": reasons,
+                    })
+    mode = str(rules.get("mode") or "warn").lower()
+    sev = "major" if mode == "strict" else "info"
+    if candidates:
+        issues.append((sev, f"[对象边界] 误升格候选 {len(candidates)} 个（mode={mode}，"
+                            f"五要素至少 {min_signals} 项；详见 object_boundary.candidates）"))
+    stats["candidates"] = len(candidates)
+    stats["mode"] = mode
+    if load_issues and not candidates and mode == "strict":
+        issues.append(("major", "[对象边界] 规则缺失且 strict 模式无候选清单"))
+    return {"issues": issues, "stats": dict(stats),
+            "candidates": candidates,
+            "rules": {"version": rules.get("version"), "mode": mode,
+                      "min_signals": min_signals,
+                      "strict_after_zero_rounds": rules.get("strict_after_zero_rounds")}}
+
+
 # ═════════════════════════ 计分 ═════════════════════════
 # 严重度扣分(每项); 致命问题另使整体直接判失败(ok=False), 与扣分叠加体现严重性。
 # 类别扣分设上限 _CAT_MAX_PENALTY, 避免单一类别噪声把总分打满归零,
@@ -647,6 +773,8 @@ def run_check(codes_dir=None, skip_build=False, threshold=None):
     nt = _check_nt(codes_dir, smoke_dangling, tracked)
     lexicon = _check_lexicon(codes_dir)
     consistency = _check_consistency(codes_dir, smoke_triples, smoke_tables)
+    boundary = _check_object_boundary(codes_dir, tracked)
+    consistency["issues"].extend(boundary["issues"])
     standard = _check_standard(codes_dir, tracked)
 
     cats = {"chain": chain, "csv": csv, "nt": nt,
@@ -685,9 +813,12 @@ def run_check(codes_dir=None, skip_build=False, threshold=None):
             "csv_files": csv["stats"].get("files"),
             "nt_files": nt["stats"].get("files"),
             "lexicon_files": lexicon["stats"].get("files"),
+            "object_boundary_candidates": boundary["stats"].get("candidates"),
+            "object_boundary_mode": boundary["stats"].get("mode"),
             "kb_dirs": len(chain["links"]) and next(
                 (l for l in chain["links"] if l["rel"] == "data_*"), {}).get("ok"),
         },
+        "object_boundary": boundary,
         "issues": all_issues,
         # 判定口径必须同源于入参 threshold：曾用 _DEFAULT_THRESHOLD 导致
         # `--threshold 40` 时 ok=True 而 verdict 仍说"低于通过阈值"，
