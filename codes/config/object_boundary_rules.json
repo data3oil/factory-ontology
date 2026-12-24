@@ -1,8 +1,7 @@
 {
   "version": "1.0",
   "mode": "warn",
-  "strict_after_zero_rounds": 2,
-  "note": "对象边界门禁规则：默认不对象化；warn 模式只出候选清单供人工裁定，连续两轮零新增后再转 strict。",
+  "note": "对象边界门禁规则：默认不对象化；固定 warn 模式，67 条已裁定基线见 docs/对象边界误升格候选清单-20261222.md，不转 strict。",
   "min_signals": 2,
   "criteria": {
     "identity": {
