@@ -455,8 +455,34 @@ class TokenGuard(object):
         }
 
 
+def _env_flag(name):
+    """环境变量开关：小写去空白后 in ("1","true","yes") 为真。"""
+    return (os.environ.get(name) or "").strip().lower() in ("1", "true", "yes")
+
+
+def deployment_check(state_dir=None):
+    """多实例部署自检。返回 dict：ok(bool) / state_dir(str) / multi_instance(bool) / shared_declared(bool) / warning(str)。"""
+    sd = globals()["state_dir"](state_dir)
+    multi = _env_flag("FOOD_MULTI_INSTANCE")
+    shared = _env_flag("FOOD_AUTH_STATE_SHARED")
+    if not multi:
+        return {"ok": True, "state_dir": sd, "multi_instance": False,
+                "shared_declared": shared,
+                "warning": "仅单机多进程可用；多机/多容器需共享状态目录"}
+    if not shared:
+        return {"ok": False, "state_dir": sd, "multi_instance": True,
+                "shared_declared": False,
+                "warning": "多实例部署必须把 FOOD_AUTH_STATE_DIR 指到共享存储并设 FOOD_AUTH_STATE_SHARED=1，"
+                           "否则令牌吊销名单与限速计数不共享"}
+    return {"ok": True, "state_dir": sd, "multi_instance": True,
+            "shared_declared": True, "warning": ""}
+
+
 def _main():
     import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "check":
+        print(json.dumps(deployment_check(), ensure_ascii=False))
+        return 0
     g = TokenGuard()
     if len(sys.argv) > 1 and sys.argv[1] == "stats":
         print(json.dumps(g.stats(), ensure_ascii=False, indent=2))
